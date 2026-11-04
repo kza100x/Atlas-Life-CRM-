@@ -1,5 +1,5 @@
 // Atlas phone service worker (web edition): keeps the app on the phone so it opens with no connection.
-const CACHE='atlas-web-00c1a2be0f95';
+const CACHE='atlas-web-04b770d06eec';
 const ASSETS=["./", "apple-touch-icon.png", "atlas.js", "icon-192.png", "icon-512.png", "icon.png", "inter-latin-wght-normal.woff2", "jetbrains-mono-latin-400-normal.woff2", "jetbrains-mono-latin-500-normal.woff2", "jspdf.plugin.autotable.min.js", "jspdf.umd.min.js", "jsqr.js", "link.js", "loader.js", "logo-full.png", "manifest-ios.webmanifest", "manifest.webmanifest", "mark-tile.png", "space-grotesk-latin-wght-normal.woff2", "style.css"];
 const SCOPE=self.registration.scope;
 const abs=a=>new URL(a,SCOPE).href;

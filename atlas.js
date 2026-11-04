@@ -393,13 +393,13 @@ function navigate(view,profileId=null){
 let __lastView=null;
 function render(){
   const __vk=state.view+'|'+state.profileId;document.body.classList.toggle('no-anim',__lastView===__vk);__lastView=__vk;
-  document.getElementById('app').innerHTML=`
+  paintApp(`
     <button class="menu-toggle" onclick="toggleSidebar()">${icon('menu',18)}</button>
     <div class="sidebar-backdrop ${state.sidebarOpen?'show':''}" onclick="toggleSidebar()"></div>
     <div class="layout">
       <aside class="sidebar ${state.sidebarOpen?'open':''}">${renderSidebar()}</aside>
       <main class="main">${renderView()}</main>
-    </div>`;
+    </div>`);
   // Wire up drag-and-drop on Command Centre
   if(state.view==='command'){
     attachReorder('#cmd-sections',(order)=>{saveCmdOrder(order);render()});
@@ -506,9 +506,9 @@ function renderView(){
 // ============ MODAL HELPERS ============
 function showModal(title,bodyHtml,onSave,saveLabel='Save'){
   // Remove any existing modal first
-  closeModal();
+  const __pv=__modalPrev();closeModal();
   const overlay=document.createElement('div');
-  overlay.className='modal-backdrop';
+  overlay.className='modal-backdrop'+(__pv?' swap':'');queueMicrotask(()=>__modalRestore(overlay,__pv));
   overlay.innerHTML=`<div class="modal" style="padding:28px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;">
       <h2 class="serif" style="font-size:24px;margin:0;font-weight:500;">${title}</h2>
@@ -558,9 +558,9 @@ function closeModal(){document.querySelectorAll('.modal-backdrop').forEach(m=>m.
 // Generic modal that just renders custom content with no built-in save/cancel footer.
 // Used for detail views, multi-step wizards, etc.
 function showCustomModal(bodyHtml,title){
-  closeModal();
+  const __pv=__modalPrev();closeModal();
   const overlay=document.createElement('div');
-  overlay.className='modal-backdrop';
+  overlay.className='modal-backdrop'+(__pv?' swap':'');queueMicrotask(()=>__modalRestore(overlay,__pv));
   overlay.innerHTML=`<div class="modal" style="padding:28px;">
     ${title?`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
       <div></div>
@@ -742,6 +742,7 @@ function renderCmdSection(key,ctx){
       </table>`);
   }
   if(key==='calendar'){
+    if(typeof calMiniAgenda==='function')return wrap('calendar',calMiniAgenda());
     const ccal=window._cmdCal||{year:new Date().getFullYear(),month:new Date().getMonth(),mode:'month',day:new Date().toISOString().slice(0,10)};
     if(!ccal.mode)ccal.mode='month';
     if(!ccal.day)ccal.day=new Date().toISOString().slice(0,10);
@@ -1000,7 +1001,7 @@ function openNewProfile(editingId){
 
     <div>
       <div class="label" style="margin-bottom:8px;">Modules</div>
-      <div style="font-size:11.5px;color:var(--bone-mute);margin-bottom:10px;">Dashboard, Ledger and Balance Sheet are always on. Toggle the rest based on what this business needs.</div>
+      <div style="font-size:11.5px;color:var(--bone-mute);margin-bottom:10px;">Dashboard, Ledger and Balance sheet are always on. Toggle the rest based on what this business needs.</div>
       <div style="display:flex;flex-direction:column;gap:8px;">
         ${ALL_MODULES.map(m=>`<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--ink-3);">
           <input type="checkbox" id="np-mod-${m}" ${initialModules.includes(m)?'checked':''} style="accent-color:var(--ember);">
@@ -2284,10 +2285,11 @@ function deleteTx(id){
   const profileId=state.profileId;
   const idx=txs.findIndex(t=>t.id===id);
   txs.splice(idx,1);
+  const __stk=stockUnlink(profileId,item,txs);
   store.set(`profile:${profileId}:transactions`,txs);
   showToast(`Deleted ledger entry`,'Undo',()=>{
     const cur=store.get(`profile:${profileId}:transactions`,[]);
-    cur.splice(idx,0,item);
+    cur.splice(idx,0,item);stockRelink(profileId,item,cur,__stk);
     store.set(`profile:${profileId}:transactions`,cur);
     if(item.cashAssetId&&item.deductedAmount){
       const balance=store.get(balanceKey(profileId),[]);
@@ -2350,8 +2352,8 @@ function renderBalanceCore(scope,isPersonal){
   const header=isPersonal?`
     <div class="header-row header-mobile">
       <div>
-        <div class="label" style="margin-bottom:6px;">Personal finances</div>
-        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Net Worth</h1>
+        <div class="label" style="margin-bottom:6px;">Money</div>
+        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Net worth</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Track assets, liabilities, and net worth over time.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -2361,7 +2363,7 @@ function renderBalanceCore(scope,isPersonal){
         <button class="btn btn-primary" onclick="${fnNew}">${icon('plus',14)} Asset</button>
       </div>
     </div>
-  `:profileHeaderHtml('Balance Sheet','Assets, liabilities, and net position',`
+  `:profileHeaderHtml('Balance sheet','Assets, liabilities, and net position',`
     <button class="btn" onclick="manualSnapshot('${scope}')" title="Save a snapshot of net worth right now">${icon('camera',14)} Snapshot</button>
     <button class="btn" onclick="${fnNewLiab}">${icon('plus',14)} Liability</button>
     <button class="btn btn-primary" onclick="${fnNew}">${icon('plus',14)} Asset</button>
@@ -2584,8 +2586,7 @@ function renderInventory(){
   const stockValue=items.reduce((a,b)=>a+toReporting((b.qtyOnHand||0)*(b.costPrice||0),b.currency||defCur),0);
   const retailValue=items.reduce((a,b)=>a+toReporting((b.qtyOnHand||0)*(b.salePrice||0),b.currency||defCur),0);
   const totalSold=items.reduce((a,b)=>a+(b.qtySold||0),0);
-  const totalRevenue=items.reduce((a,b)=>a+toReporting((b.qtySold||0)*(b.salePrice||0),b.currency||defCur),0);
-  const totalCogs=items.reduce((a,b)=>a+toReporting((b.qtySold||0)*(b.costPrice||0),b.currency||defCur),0);
+  const __lt=invLedgerTotals(state.profileId,items,defCur);const totalRevenue=__lt.rev,totalCogs=__lt.cogs;
   const grossMargin=totalRevenue>0?((totalRevenue-totalCogs)/totalRevenue)*100:0;
 
   // Sort: most sold first
@@ -2616,8 +2617,8 @@ function renderInventory(){
     <div class="stagger grid-3" style="margin-bottom:24px;">
       ${kpi('Stock value',fmtReporting(stockValue),`${items.reduce((a,b)=>a+(b.qtyOnHand||0),0)} units on hand`,'package','var(--ember)')}
       ${kpi('Retail value',fmtReporting(retailValue),'if all current stock sold','dollar','var(--gold)')}
-      ${kpi('Units sold',totalSold,`across ${items.length} ${items.length===1?'item':'items'}`,'trendUp','var(--jade)')}
-      ${kpi('Revenue from sales',fmtReporting(totalRevenue),'auto-logged to Ledger','dollar','var(--bone)')}
+      ${kpi('Units sold',totalSold,`across ${items.length} ${items.length===1?'item':'items'}${items.some(x=>x.qtyLost)?` · ${items.reduce((a,x)=>a+(x.qtyLost||0),0)} lost`:''}`,'trendUp','var(--jade)')}
+      ${kpi('Revenue from sales',fmtReporting(totalRevenue),__lt.est?'partly estimated from list prices':'as recorded in the Ledger','dollar','var(--bone)')}
       ${kpi('Cost of goods',fmtReporting(totalCogs),null,'trendDown','var(--rust)')}
       ${kpi('Gross margin',`${grossMargin.toFixed(0)}%`,`${fmtReporting(totalRevenue-totalCogs)} gross profit`,grossMargin>=30?'trendUp':'trendDown',grossMargin>=30?'var(--jade)':'var(--gold)')}
     </div>
@@ -2653,7 +2654,7 @@ function renderInventory(){
           return `<tr>
             <td>
               <div style="font-weight:500;">${escapeHtml(i.name)}</div>
-              <div style="font-size:11px;color:var(--bone-mute);margin-top:2px;">${margin.toFixed(0)}% margin${i.acquiredDate?' · since '+fmtShortDate(i.acquiredDate):''}${i.notes?' · '+escapeHtml(i.notes).slice(0,30):''}</div>
+              <div style="font-size:11px;color:var(--bone-mute);margin-top:2px;">${margin.toFixed(0)}% margin${i.qtyLost?` · <span style="color:var(--rust);">${i.qtyLost} lost</span>`:''}${i.acquiredDate?' · since '+fmtShortDate(i.acquiredDate):''}${i.notes?' · '+escapeHtml(i.notes).slice(0,30):''}</div>
             </td>
             <td class="table-hide-mobile" style="font-size:12px;color:var(--bone-dim);">${escapeHtml((isCreator?i.channel:i.sku)||'—')}</td>
             <td class="mono" style="text-align:right;color:var(--bone-mute);">${cur}${(i.costPrice||0).toLocaleString('en-GB',{maximumFractionDigits:2})}</td>
@@ -2662,8 +2663,9 @@ function renderInventory(){
             <td class="mono table-hide-mobile" style="text-align:right;color:var(--jade);">${i.qtySold||0}</td>
             <td style="text-align:right;">
               <div style="display:flex;gap:4px;justify-content:flex-end;">
-                <button class="btn btn-ghost btn-sm" title="Sell 1" onclick="quickSell('${i.id}')" style="color:var(--jade);">−1</button>
-                <button class="btn btn-ghost btn-sm" title="Restock" onclick="quickRestock('${i.id}')" style="color:var(--ember);">+1</button>
+                <button class="btn btn-ghost btn-sm" title="Record a sale" onclick="quickSell('${i.id}')" style="color:var(--jade);">Sell</button>
+                <button class="btn btn-ghost btn-sm" title="Add stock you bought" onclick="quickRestock('${i.id}')" style="color:var(--ember);">Restock</button>
+                <button class="btn btn-ghost btn-sm" title="Write off lost, damaged or stolen stock" onclick="openWriteOff('${i.id}')" style="color:var(--rust);">Lost</button>
               </div>
             </td>
             <td>
@@ -2677,6 +2679,8 @@ function renderInventory(){
         </tbody></table>
       `}
     </div>
+    ${stockPurchasesCard(state.profileId)}
+    ${stockLossesCard(state.profileId)}
   </div>`;
 }
 
@@ -2844,14 +2848,14 @@ function buildInventorySyncDiff(){
 
     // Existing auto-logged entries (linked via sourceItemId)
     const linkedRev=txs.filter(t=>t.sourceItemId===item.id&&t.type==='revenue');
-    const linkedCost=txs.filter(t=>t.sourceItemId===item.id&&t.type==='cost'&&(t.category==='Inventory'||(t.description||'').startsWith('COGS')));
+    const linkedCost=txs.filter(t=>t.sourceItemId===item.id&&t.type==='cost'&&(!!t.cogsFor||(t.description||'').startsWith('COGS')));
 
     // Unlinked candidate entries that LOOK like they could be sales/costs of this item
     // Match: contains item name, amount within 5%, type matches
     const tolerance=0.05;
     const acquiredTime=item.acquiredDate?new Date(item.acquiredDate).getTime():null;
     const matchesUnlinked=(t,kind,refPrice)=>{
-      if(t.sourceItemId)return false; // already linked
+      if(t.sourceItemId||t.lossId)return false; // already linked, or a write-off
       if(t.type!==kind)return false;
       if(!itemNameLower)return false;
       const desc=(t.description||'').toLowerCase();
@@ -2871,7 +2875,7 @@ function buildInventorySyncDiff(){
 
     // For revenue: bulk-aware unit count.
     // Count linked entries as 1 unit each, plus suspected unlinked entries by their amount/unitPrice ratio
-    const countLinkedUnits=arr=>arr.length; // each linked auto entry = 1 unit
+    const countLinkedUnits=arr=>arr.reduce((s,t)=>s+(t.stockQty||1),0); // linked entries count their units
     const countSuspectUnits=(arr,unit)=>arr.reduce((sum,t)=>sum+Math.round((t.amount||0)/unit),0);
 
     const linkedRevUnits=countLinkedUnits(linkedRev);
@@ -3212,8 +3216,8 @@ function renderDaily(){
   return `<div class="page" style="max-width:1300px;">
     <div class="header-row header-mobile">
       <div>
-        <div class="label" style="margin-bottom:6px;">Routine tracker</div>
-        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Gym Log</h1>
+        <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
+        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Gym log</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Track gym attendance and splits — keep the streak alive.</div>
       </div>
       <button class="btn btn-primary" onclick="openDailyModal()">${icon('plus',14)} Log today</button>
@@ -3667,7 +3671,7 @@ function renderRunning(){
   return `<div class="page" style="max-width:1200px;">
     <div class="header-row header-mobile">
       <div>
-        <div class="label" style="margin-bottom:6px;">Cardio tracker</div>
+        <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Running</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Distance, duration, pace — every run logged.</div>
       </div>
@@ -3854,11 +3858,12 @@ function renderBills(){
   return `<div class="page" style="max-width:1200px;">
     <div class="header-row header-mobile">
       <div>
-        <div class="label" style="margin-bottom:6px;">Personal expenses</div>
+        <div class="label" style="margin-bottom:6px;">Money</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Bills</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">${bills.length} ${bills.length===1?'entry':'entries'} logged · ${filtered.length} shown</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn" onclick="navigate('calendar')">${icon('calendar',14)} Calendar</button>
         <button class="btn" onclick="exportBillsCSV()">${icon('download',14)} Export</button>
         <button class="btn btn-primary" onclick="openBillModal()">${icon('plus',14)} New bill</button>
       </div>
@@ -3889,7 +3894,7 @@ function renderBills(){
     </div>`:''}
 
     ${(()=>{
-      const bcal=window._billsCal||{year:new Date().getFullYear(),month:new Date().getMonth(),mode:'month',day:today()};
+      if(typeof renderCalendar==='function')return '';const bcal=window._billsCal||{year:new Date().getFullYear(),month:new Date().getMonth(),mode:'month',day:today()};
       if(!bcal.mode)bcal.mode='month';
       if(!bcal.day)bcal.day=today();
       window._billsCal=bcal;
@@ -4572,7 +4577,7 @@ function renderCalendarGrid({year, month, eventsByDate={}, onClickFn=null, month
             <span style="font-size:${mini?10:11}px;font-weight:${isToday?600:400};color:${isToday?'var(--ember)':'var(--bone-dim)'};">${c.d}</span>
             ${mini&&hasEvents?`<span style="width:4px;height:4px;border-radius:50%;background:${events[0].color};"></span>`:''}
           </div>
-          ${!mini&&hasEvents&&PHONE?`<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:auto;">${eventDots}${moreCount}</div>`:''}${!mini&&hasEvents&&!PHONE?`<div style="display:flex;flex-direction:column;gap:1px;flex:1;overflow:hidden;">${eventLabels}${moreCount?`<div style="font-size:9px;color:var(--bone-mute);">${moreCount}</div>`:''}</div>`:''}
+          ${!mini&&hasEvents&&PHONE&&!TABLET?`<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:auto;">${eventDots}${moreCount}</div>`:''}${!mini&&hasEvents&&(!PHONE||TABLET)?`<div style="display:flex;flex-direction:column;gap:1px;flex:1;overflow:hidden;">${eventLabels}${moreCount?`<div style="font-size:9px;color:var(--bone-mute);">${moreCount}</div>`:''}</div>`:''}
         </div>`;
       }).join('')}
     </div>
@@ -4706,9 +4711,9 @@ function renderRoutine(){
   return `<div class="page" style="max-width:1200px;">
     <div class="header-row header-mobile">
       <div>
-        <div class="label" style="margin-bottom:6px;">Personal</div>
-        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Daily Routine</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Track chores, self-care, attendance, and habits.</div>
+        <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
+        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Habits</h1>
+        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Tick off what you do each day, from chores to self-care, and watch your streaks build.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn" onclick="openRoutineCategoryManager()">${icon('settings',14)} Categories</button>
@@ -4732,7 +4737,7 @@ function renderRoutine(){
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
           <div class="serif" style="font-size:18px;font-weight:500;">${cal.mode==='week'?weekRangeLabel(cal):cal.mode==='day'?new Date(cal.day||today()).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):monthName}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            ${calViewToggleButtons('routine',cal.mode||'month')}
+            
             <button class="btn btn-ghost btn-sm" onclick="routineCalNav(-1)" style="transform:rotate(180deg);" aria-label="Previous">${icon('chevron',13)}</button>
             <button class="btn btn-ghost btn-sm" onclick="routineCalToday()">Today</button>
             <button class="btn btn-ghost btn-sm" onclick="routineCalNav(1)" aria-label="Next">${icon('chevron',13)}</button>
@@ -5256,6 +5261,7 @@ function openGlobalSearch(){
   // Build search corpus once on open
   const profiles=store.get('profiles:list',[]);
   const corpus=[];
+  if(typeof __extraSearchCorpus==='function')__extraSearchCorpus(corpus);
 
   // Per-profile data
   profiles.forEach(p=>{
@@ -5582,7 +5588,7 @@ function attachReorder(containerSelector, onReorder){
     const sections=container.querySelectorAll('.draggable-section');
     sections.forEach(sec=>{
       const handle=sec.querySelector('.drag-handle');
-      if(!handle)return;
+      if(!handle||sec.__ro)return;sec.__ro=1;
       handle.addEventListener('mousedown',()=>{sec.setAttribute('draggable','true')});
       handle.addEventListener('touchstart',()=>{sec.setAttribute('draggable','true')},{passive:true});
       sec.addEventListener('dragstart',e=>{
@@ -6733,7 +6739,8 @@ function renderFinancialPosition(d){
 function addOffBookAsset(pid,category,name,amount){
   const fx=getFx();
   const items=store.get(`profile:${pid}:balance`,[]);
-  items.push({id:uid(),kind:'asset',name,category,currency:fx.reporting,amount:Math.round(amount*100)/100,notes:`Added from dashboard on ${today()}. Update it on the Balance sheet when it changes.`,createdAt:new Date().toISOString()});
+  const auto=category==='Inventory'?'stock':undefined;
+  items.push({id:uid(),kind:'asset',name,category,currency:fx.reporting,amount:Math.round(amount*100)/100,notes:auto?STOCK_NOTE:`Added from dashboard on ${today()}. Update it on the Balance sheet when it changes.`,...(auto?{auto}:{}),createdAt:new Date().toISOString()});
   store.set(`profile:${pid}:balance`,items);
   showToast(`Added “${name}” to the balance sheet`,null,null,3000);
   render();
@@ -6785,7 +6792,20 @@ function upsertLinkedItem(scope,linkKey,def){
   }
   return it.id;
 }
+// A place for money to land. When a business has no bank/cash account yet, Atlas offers to create
+// "Cash" the first time money is logged, so money in always shows up on the Balance sheet.
+const NEW_CASH='__newcash__';
+function ensureCash(scope,currency){
+  const ex=cashAccounts(scope);if(ex.length)return (ex.find(a=>(a.currency||'£')===currency)||ex[0]).id;
+  const bal=store.get(balanceKey(scope),[]);
+  const it={id:uid(),kind:'asset',category:'Cash',name:'Cash',currency:currency||scopeCurrency(scope)||'£',amount:0,notes:'Added by Atlas when money was first logged. Rename it to your bank account if you like.',createdAt:new Date().toISOString()};
+  bal.push(it);store.set(balanceKey(scope),bal);return it.id;
+}
+function newCashSelect(id,noneLabel,extra=''){
+  return `<select class="field" id="${id}" ${extra}><option value="${NEW_CASH}" selected>Cash (Atlas adds this account)</option><option value="">${noneLabel}</option></select>`;
+}
 function pickAccount(scope,currency,preferredId){
+  if(preferredId===NEW_CASH){const id=ensureCash(scope,currency);return cashAccounts(scope).find(a=>a.id===id)||null}
   const accts=cashAccounts(scope);
   if(preferredId){const a=accts.find(x=>x.id===preferredId);if(a)return a}
   const m=accts.filter(a=>(a.currency||'£')===currency).sort((a,b)=>(b.amount||0)-(a.amount||0));
@@ -6899,6 +6919,7 @@ function openTxModal(id){
       <button type="button" class="btn btn-sm ${t.type==='cost'?'btn-primary':'btn-ghost'}" data-type="cost" onclick="setTxType('cost')">${icon('trendDown',13)} Money out</button>
     </div>
     <input type="hidden" id="t-type" value="${t.type}">
+    ${stockPickerHtml(pid,t)}
     <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;">
       <div><div class="label" style="margin-bottom:6px;">Amount *</div>
         <div style="display:flex;gap:6px;"><select class="field" id="t-cur" style="width:92px;">${CURRENCIES.map(c=>`<option value="${escAttr(c.symbol)}" ${c.symbol===t.currency?'selected':''}>${escapeHtml(c.symbol)} ${c.code}</option>`).join('')}</select>
@@ -6926,7 +6947,7 @@ function openTxModal(id){
       <div class="label" style="margin-bottom:6px;" id="t-acct-label">${t.type==='revenue'?'Paid into':'Paid from'}</div>
       ${accts.length?`<select class="field" id="t-acct">${accountOptions(pid,selAcct,'Don’t update any account')}</select>
       <div style="font-size:11.5px;color:var(--bone-mute);margin-top:5px;" id="t-acct-hint">${t.type==='revenue'&&t.paid===false?'The balance updates when you mark it paid.':'Keeps the balance on this business’s Balance sheet up to date.'}</div>`
-      :`<div style="font-size:12.5px;color:var(--bone-dim);padding:10px 12px;border:1px dashed var(--line-2);border-radius:9px;">Add a bank or cash account on the <a href="#" onclick="closeModal();navigate('balance','${pid}');return false;" style="color:var(--ember);">Balance sheet</a> and Atlas will keep its balance up to date as you log money in and out.</div><input type="hidden" id="t-acct" value="">`}
+      :`${newCashSelect('t-acct','Don’t track cash')}<div style="font-size:11.5px;color:var(--bone-mute);margin-top:5px;" id="t-acct-hint">This business has no bank or cash account yet. Atlas adds one called Cash so money in and out shows on the Balance sheet.</div>`}
     </div>
     <div><div class="label" style="margin-bottom:6px;">Notes</div><textarea class="field" id="t-notes" rows="2" placeholder="Optional">${escapeHtml(t.notes||'')}</textarea></div>
     <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer;background:var(--ink-3);">
@@ -6960,12 +6981,14 @@ function openTxModal(id){
       paid:txType==='revenue'?isPaid:true,
       dueDate:txType==='revenue'&&!isPaid?(document.getElementById('t-due').value||null):null,
       deductFromCash:!!acct,
-      accountId:acct||null,
-      createdAt:t.createdAt||new Date().toISOString()
+      accountId:acct===NEW_CASH?ensureCash(pid,document.getElementById('t-cur').value):(acct||null),
+      createdAt:t.createdAt||new Date().toISOString(),
+      ...stockFieldsFromForm(txType)
     };
     const result=processTxCashDeduction(pid,upd,id?t:null);
     const cur=store.get(`profile:${pid}:transactions`,[]);
     const next=id?cur.map(x=>x.id===id?upd:x):[upd,...cur];
+    stockApply(pid,upd,id?t:null,next);
     store.set(`profile:${pid}:transactions`,next);
     if(result)showToast(`${result.direction==='in'?'+':'−'}${result.currency}${Math.round(result.amount).toLocaleString('en-GB')} ${result.direction==='in'?'to':'from'} ${result.assetName}`,null,null,3000);
     return true;
@@ -6992,6 +7015,7 @@ function onTxTypeChange(){
   const nr=document.getElementById('t-cat-new-row');if(nr)nr.style.display='none';
   const revRow=document.getElementById('t-revenue-row');
   if(revRow)revRow.style.display=type==='revenue'?'block':'none';
+  const stRow=document.getElementById('t-stock-row');if(stRow)stRow.style.display=type==='revenue'?'block':'none';
   const lbl=document.getElementById('t-acct-label');
   if(lbl)lbl.textContent=type==='revenue'?'Paid into':'Paid from';
   if(type==='cost')setTxPaid(true);
@@ -7102,15 +7126,15 @@ function renderMoveForm(changed){
   const kinds=kindsFor(m.from,m.to);
   if(!kinds.find(([k])=>k===m.kind))m.kind=kinds[0][0];
   const fa=cashAccounts(m.from),ta=cashAccounts(m.to);
-  if(m.fromAcct===null||(m.fromAcct&&!fa.find(a=>a.id===m.fromAcct)))m.fromAcct=fa[0]?.id||'';
-  if(m.toAcct===null||(m.toAcct&&!ta.find(a=>a.id===m.toAcct)))m.toAcct=(pickAccount(m.to,mvCurrencyOf(m.from,m.fromAcct),null)||ta[0])?.id||'';
+  if(m.fromAcct===null||(m.fromAcct&&m.fromAcct!==NEW_CASH&&!fa.find(a=>a.id===m.fromAcct)))m.fromAcct=fa[0]?.id||NEW_CASH;
+  if(m.toAcct===null||(m.toAcct&&m.toAcct!==NEW_CASH&&!ta.find(a=>a.id===m.toAcct)))m.toAcct=(pickAccount(m.to,mvCurrencyOf(m.from,m.fromAcct),null)||ta[0])?.id||NEW_CASH;
   const fromCur=mvCurrencyOf(m.from,m.fromAcct),toCur=mvCurrencyOf(m.to,m.toAcct);
   const diffCur=fromCur!==toCur;
   if(diffCur&&!m.toTouched&&m.amount)m.toAmount=round2(fxConvert(+m.amount,fromCur,toCur));
   const k=MOVE_KINDS[m.kind];
   const sel=(id,opts,val,extra='')=>`<select class="field" id="${id}" onchange="mvRead();${extra}renderMoveForm()">${opts.map(o=>`<option value="${escAttr(o.id)}" ${o.id===val?'selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select>`;
   const acctSel=(id,scope,accts,val)=>accts.length?`<select class="field" id="${id}" onchange="mvRead();window._mv.toTouched=false;renderMoveForm()">${accountOptions(scope,val,'Not from an account I track')}</select>`
-    :`<div style="font-size:12px;color:var(--bone-mute);padding:9px 11px;border:1px dashed var(--line-2);border-radius:9px;">No bank or cash account yet — the move is recorded without changing a balance. <a href="#" onclick="mvRead();mvAddAccount('${scope}');return false;" style="color:var(--ember);">Add one</a></div><input type="hidden" id="${id}" value="">`;
+    :newCashSelect(id,'Not from an account I track',`onchange="mvRead();renderMoveForm()"`);
   const salaryWarn=m.kind==='salary'?`<div style="font-size:12px;color:var(--bone-dim);">A matching <b>Salaries</b> cost is added to ${escapeHtml(scopeName(m.from))}’s ledger, so it reduces that business’s profit.</div>`:'';
   document.getElementById('mv-body').innerHTML=`<div style="display:flex;flex-direction:column;gap:14px;">
     <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;">
@@ -7155,6 +7179,8 @@ function saveMove(){
   if(m.from===m.to&&(!m.fromAcct||m.fromAcct===m.toAcct)){alert('Choose two different places to move money between.');return false}
   const amount=round2(parseFloat(m.amount));
   if(!amount||amount<=0){alert('Enter an amount greater than zero.');return false}
+  if(m.fromAcct===NEW_CASH)m.fromAcct=ensureCash(m.from,scopeCurrency(m.from));
+  if(m.toAcct===NEW_CASH)m.toAcct=ensureCash(m.to,scopeCurrency(m.to));
   const fromCur=mvCurrencyOf(m.from,m.fromAcct),toCur=mvCurrencyOf(m.to,m.toAcct);
   const toAmount=fromCur===toCur?amount:round2(parseFloat(m.toAmount)||fxConvert(amount,fromCur,toCur));
   if(m.id){const old=getMoves().find(x=>x.id===m.id);if(old)revertMoveEffects(old)}
@@ -7249,6 +7275,323 @@ function renderLedgerMoves(pid){
   </div>`;
 }
 
+// ---- one-time repair: businesses that logged money before they had a cash account ----
+// Their money in/out never reached the Balance sheet. Give each such business a "Cash" account and
+// link its paid entries and money moves to it, so the balance equals what the ledger says.
+// Runs once, on the computer only (the phone receives the result by sync).
+function migrateCashV1(){
+  if(!DESKTOP||store.get('migr:cash-v1'))return;
+  const done=[];
+  try{
+    const moves=store.get('transfers:log',[]);let movesChanged=false;
+    store.get('profiles:list',[]).forEach(p=>{
+      if(cashAccounts(p.id).length)return;
+      const key=`profile:${p.id}:transactions`;const txs=store.get(key,[]);
+      const link=txs.filter(t=>t.paid!==false&&(t.type==='revenue'||t.type==='cost')&&+t.amount>0&&!t.cogsFor&&!t.lossId&&!t.transferId&&t.category!=='Stock losses'&&!t.cashAssetId);
+      const mv=moves.filter(m=>(m.from===p.id&&!m.fromAcct)||(m.to===p.id&&!m.toAcct));
+      if(!link.length&&!mv.length)return;
+      const cur=scopeCurrency(p.id)||'£';const id=ensureCash(p.id,cur);let total=0;
+      link.forEach(t=>{const amt=round2(fxConvert(+t.amount,t.currency||cur,cur));const d=t.type==='revenue'?amt:-amt;
+        Object.assign(t,{deductFromCash:true,accountId:id,cashAssetId:id,deductedAmount:-d});total+=d});
+      mv.forEach(m=>{m.effects=m.effects||[];
+        if(m.from===p.id&&!m.fromAcct){m.fromAcct=id;m.effects.push({scope:p.id,itemId:id,delta:-m.amount});total-=m.amount}
+        if(m.to===p.id&&!m.toAcct){m.toAcct=id;m.effects.push({scope:p.id,itemId:id,delta:m.toAmount??m.amount});total+=(m.toAmount??m.amount)}
+        movesChanged=true});
+      store.set(key,txs);adjustBalanceItem(p.id,id,round2(total));
+      done.push(`${p.name}: ${cur}${round2(total).toLocaleString('en-GB')}`);
+    });
+    if(movesChanged)store.set('transfers:log',moves);
+    store.set('migr:cash-v1',new Date().toISOString());
+    if(done.length)setTimeout(()=>showToast(`Added a Cash account from your ledger · ${done.join(' · ')}`,null,null,9000),1500);
+  }catch(e){console.error('cash repair',e)}
+}
+
+// ============================================================
+// STOCK ↔ LEDGER — record a sale against an item in stock
+// A "Money in" entry can name the product and quantity sold. Atlas then takes the units
+// out of stock, adds them to "sold", and logs the cost of those goods, and puts it all back
+// if the entry is edited or deleted.
+// ============================================================
+function stockItems(pid){return store.get(`profile:${pid}:inventory`,[])||[]}
+function stockEnabled(pid){const m=store.get(`profile:${pid}:meta`);return !!m&&getProfileModules(m).includes('inventory')&&stockItems(pid).length>0}
+function stockPickerHtml(pid,t){
+  if(!stockEnabled(pid)||t.transferId)return '';
+  const items=stockItems(pid);const sel=t.stockItemId||'';const qty=t.stockQty||1;
+  return `<div id="t-stock-row" style="display:${t.type==='revenue'?'block':'none'};padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--ink-3);">
+    <div class="label" style="margin-bottom:6px;">Product sold <span style="text-transform:none;letter-spacing:0;color:var(--bone-mute);">(optional)</span></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;">
+      <select class="field" id="t-stock" onchange="stockPick(true)"><option value="">Not a product sale</option>${items.map(i=>{const left=(i.qtyOnHand||0)+(i.id===t.stockItemId?(t.stockQty||0):0);return `<option value="${escAttr(i.id)}" ${i.id===sel?'selected':''}>${escapeHtml(i.name)} · ${left} in stock · ${escapeHtml(i.currency||'£')}${i.salePrice||0}</option>`}).join('')}</select>
+      <input class="field mono" id="t-stock-qty" type="number" min="1" step="1" value="${qty}" oninput="stockPick(false)" title="Units sold" ${sel?'':'disabled'}>
+    </div>
+    <div id="t-stock-hint" style="font-size:11.5px;color:var(--bone-mute);margin-top:6px;">${sel?'':'Pick a product to take the units out of stock and log their cost automatically.'}</div>
+  </div>`;
+}
+// fill amount/description from the product, unless the person has typed their own
+function stockPick(fromSelect){
+  const s=document.getElementById('t-stock');if(!s)return;
+  const q=document.getElementById('t-stock-qty');const hint=document.getElementById('t-stock-hint');
+  const item=stockItems(state.profileId).find(i=>i.id===s.value);
+  q.disabled=!item;
+  if(!item){hint.textContent='Pick a product to take the units out of stock and log their cost automatically.';return}
+  const n=Math.max(1,parseInt(q.value)||1);
+  const amt=document.getElementById('t-amount'),desc=document.getElementById('t-desc'),cur=document.getElementById('t-cur'),cat=document.getElementById('t-cat');
+  const auto=el=>!el.value||el.dataset.auto===el.value;
+  if(item.salePrice>0&&auto(amt)){amt.value=(Math.round(item.salePrice*n*100)/100).toFixed(2);amt.dataset.auto=amt.value}
+  if(auto(desc)){desc.value=`Sold ${n} × ${item.name}`;desc.dataset.auto=desc.value}
+  if(fromSelect&&cur&&item.currency)cur.value=item.currency;
+  if(fromSelect&&cat){const o=[...cat.options].find(o=>/^(product )?sales$/i.test(o.value));if(o)cat.value=o.value}
+  const left=(item.qtyOnHand||0)-n;
+  hint.innerHTML=left<0?`<span style="color:var(--gold);">Only ${item.qtyOnHand||0} in stock. Saving leaves ${Math.abs(left)} on back order.</span>`:`${left} left in stock after this sale${item.costPrice>0?` · cost of goods ${escapeHtml(item.currency||'£')}${(item.costPrice*n).toFixed(2)} logged automatically`:''}.`;
+}
+function stockFieldsFromForm(txType){
+  const s=document.getElementById('t-stock');
+  if(!s||txType!=='revenue'||!s.value)return {stockItemId:null,stockQty:null};
+  return {stockItemId:s.value,stockQty:Math.max(1,parseInt(document.getElementById('t-stock-qty').value)||1),sourceItemId:s.value};
+}
+// undo the stock effect of an entry (when it's edited or deleted). Mutates txs (removes its cost line).
+function stockUnlink(pid,tx,txs){
+  if(tx&&tx.lossId)return lossUndoByTx(pid,tx);
+  if(!tx||!tx.stockItemId)return [];
+  const items=stockItems(pid);const it=items.find(i=>i.id===tx.stockItemId);
+  if(it){it.qtyOnHand=(it.qtyOnHand||0)+(tx.stockQty||0);it.qtySold=Math.max(0,(it.qtySold||0)-(tx.stockQty||0));store.set(`profile:${pid}:inventory`,items)}
+  const removed=[];
+  for(let i=txs.length-1;i>=0;i--)if(txs[i].cogsFor===tx.id){removed.push(txs[i]);txs.splice(i,1)}
+  return removed;
+}
+// apply an entry's stock effect. Mutates txs (adds its cost line).
+function stockLink(pid,tx,txs,cogs){
+  if(!tx||!tx.stockItemId||tx.type!=='revenue')return;
+  const items=stockItems(pid);const it=items.find(i=>i.id===tx.stockItemId);if(!it)return;
+  const n=tx.stockQty||1;
+  it.qtyOnHand=(it.qtyOnHand||0)-n;it.qtySold=(it.qtySold||0)+n;store.set(`profile:${pid}:inventory`,items);
+  if(cogs&&cogs.length){txs.push(...cogs);return}
+  if(it.costPrice>0)txs.push({id:uid(),date:tx.date,type:'cost',description:`COGS — ${n} × ${it.name}`,category:'Inventory',currency:it.currency||tx.currency,amount:Math.round(it.costPrice*n*100)/100,notes:'Cost of the stock sold, logged automatically',createdAt:new Date().toISOString(),sourceItemId:it.id,stockQty:n,cogsFor:tx.id,paid:true});
+}
+// called when a ledger entry is saved: take back the old effect, apply the new one
+function stockApply(pid,upd,prev,txs){
+  if(prev&&prev.stockItemId)stockUnlink(pid,prev,txs);
+  if(!upd.stockItemId){if(prev&&prev.stockItemId&&upd.sourceItemId===prev.stockItemId)delete upd.sourceItemId;delete upd.stockItemId;delete upd.stockQty;return}
+  stockLink(pid,upd,txs);
+  const it=stockItems(pid).find(i=>i.id===upd.stockItemId);
+  if(it)setTimeout(()=>showToast(`${upd.stockQty} × ${it.name} taken out of stock · ${Math.max(0,it.qtyOnHand)} left`,null,null,3200),50);
+}
+function stockRelink(pid,tx,txs,cogs){if(tx&&tx.lossId)return lossRedo(pid,tx,cogs);stockLink(pid,tx,txs,cogs)}
+
+// ---------- Balance sheet: "Stock on hand" follows the Inventory ----------
+// It used to be a number typed in once, so selling stock lowered the cost of goods but left
+// the asset unchanged, overstating total assets. Now it's recalculated whenever stock changes.
+const STOCK_NOTE='Kept in step with your Inventory automatically: units on hand × cost price.';
+function stockValue(pid,cur){return Math.round(stockItems(pid).reduce((a,i)=>a+Math.max(0,+i.qtyOnHand||0)*(+i.costPrice||0)*(cur?fxConvert(1,i.currency||'£',cur):1),0)*100)/100}
+function isStockAsset(b){return b&&b.kind==='asset'&&(b.auto==='stock'||(b.category==='Inventory'&&/^stock on hand/i.test(b.name||'')))}
+function syncStockAsset(pid){
+  const key=`profile:${pid}:balance`;const items=store.get(key,[])||[];
+  const it=items.find(isStockAsset);if(!it)return false;
+  const v=stockValue(pid,it.currency||'£');
+  if(it.amount===v&&it.auto==='stock')return false;
+  it.amount=v;it.auto='stock';it.notes=STOCK_NOTE;it.updatedAt=new Date().toISOString();
+  __stockSet(key,items);return true;
+}
+const __stockSet=store.set.bind(store);
+store.set=function(k,v){const r=__stockSet(k,v);const m=/^profile:(.+):inventory$/.exec(k);if(m)try{syncStockAsset(m[1])}catch(e){console.error(e)}return r};
+setTimeout(()=>{try{if((store.get('profiles:list',[])||[]).map(p=>syncStockAsset(p.id)).some(Boolean))render()}catch(e){console.error(e)}},600);
+
+
+// ---------- Stock losses: lost, damaged, stolen or expired stock ----------
+// A write-off takes units out of stock, keeps a log entry, and books the cost as a
+// "Stock losses" Money out line so profit is right without pretending the units were sold.
+const LOSS_REASONS=['Lost','Damaged','Stolen','Expired','Other'];
+const lossKey=pid=>`profile:${pid}:losses`;
+function getLosses(pid){return store.get(lossKey(pid),[])||[]}
+function openWriteOff(itemId){
+  const pid=state.profileId;const it=stockItems(pid).find(i=>i.id===itemId);if(!it)return;
+  const cur=it.currency||'£';
+  showModal('Write off stock',`<div style="display:flex;flex-direction:column;gap:14px;">
+    <div style="font-size:13px;color:var(--bone-dim);line-height:1.5;"><b style="color:var(--bone);">${escapeHtml(it.name)}</b> · ${it.qtyOnHand||0} in stock · cost ${escapeHtml(cur)}${it.costPrice||0} each</div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;">
+      <div><div class="label" style="margin-bottom:6px;">Units</div><input class="field mono" id="wo-qty" type="number" min="1" step="1" value="1" oninput="writeOffHint('${escAttr(itemId)}')"></div>
+      <div><div class="label" style="margin-bottom:6px;">What happened</div><select class="field" id="wo-reason">${LOSS_REASONS.map(r=>`<option>${r}</option>`).join('')}</select></div>
+    </div>
+    <div><div class="label" style="margin-bottom:6px;">Date</div><input class="field" id="wo-date" type="date" value="${today()}"></div>
+    <div><div class="label" style="margin-bottom:6px;">Notes</div><input class="field" id="wo-notes" placeholder="e.g. Lost in transit, courier claim open"></div>
+    <div id="wo-hint" style="font-size:12px;color:var(--bone-mute);"></div>
+  </div>`,()=>{
+    const qty=Math.max(1,parseInt(document.getElementById('wo-qty').value)||0);
+    if(!qty){alert('Enter how many units.');return false}
+    writeOff(pid,itemId,qty,document.getElementById('wo-reason').value,document.getElementById('wo-date').value||today(),document.getElementById('wo-notes').value.trim());
+    return true;
+  },'Write off');
+  setTimeout(()=>writeOffHint(itemId),0);
+}
+function writeOffHint(itemId){
+  const it=stockItems(state.profileId).find(i=>i.id===itemId);const h=document.getElementById('wo-hint');if(!it||!h)return;
+  const q=Math.max(1,parseInt(document.getElementById('wo-qty').value)||1);const cur=it.currency||'£';
+  const left=(it.qtyOnHand||0)-q;
+  h.innerHTML=`Books a loss of <b style="color:var(--rust);">${escapeHtml(cur)}${((it.costPrice||0)*q).toFixed(2)}</b> in the Ledger under Stock losses. ${left<0?`<span style="color:var(--gold);">That's more than the ${it.qtyOnHand||0} in stock.</span>`:`${left} left in stock.`}`;
+}
+function writeOff(pid,itemId,qty,reason,date,notes){
+  const items=stockItems(pid);const it=items.find(i=>i.id===itemId);if(!it)return;
+  const cur=it.currency||'£';const value=Math.round((it.costPrice||0)*qty*100)/100;
+  const loss={id:uid(),date,itemId,itemName:it.name,qty,unitCost:it.costPrice||0,currency:cur,value,reason,notes,createdAt:new Date().toISOString()};
+  it.qtyOnHand=(it.qtyOnHand||0)-qty;it.qtyLost=(it.qtyLost||0)+qty;
+  if(value>0){
+    const txs=store.get(`profile:${pid}:transactions`,[]);
+    const tx={id:uid(),date,type:'cost',description:`Stock ${reason.toLowerCase()} — ${qty} × ${it.name}`,category:'Stock losses',currency:cur,amount:value,notes:notes||'',paid:true,lossId:loss.id,createdAt:new Date().toISOString()};
+    loss.txId=tx.id;txs.unshift(tx);store.set(`profile:${pid}:transactions`,txs);
+    addProfileCategory(pid,'cost','Stock losses');
+  }
+  store.set(lossKey(pid),[loss,...getLosses(pid)]);
+  store.set(`profile:${pid}:inventory`,items);
+  showToast(`${qty} × ${it.name} written off · ${cur}${value.toFixed(2)} loss logged`,null,null,3500);
+  render();
+}
+// reverse a loss (from the log, or because its ledger line was deleted)
+function lossReverse(pid,loss){
+  const items=stockItems(pid);const it=items.find(i=>i.id===loss.itemId);
+  if(it){it.qtyOnHand=(it.qtyOnHand||0)+loss.qty;it.qtyLost=Math.max(0,(it.qtyLost||0)-loss.qty);store.set(`profile:${pid}:inventory`,items)}
+  store.set(lossKey(pid),getLosses(pid).filter(l=>l.id!==loss.id));
+}
+function deleteLoss(id){
+  const pid=state.profileId;const loss=getLosses(pid).find(l=>l.id===id);if(!loss)return;
+  if(!confirm(`Undo this write-off? ${loss.qty} × ${loss.itemName} go back into stock and the loss is removed from the Ledger.`))return;
+  lossReverse(pid,loss);
+  if(loss.txId)store.set(`profile:${pid}:transactions`,store.get(`profile:${pid}:transactions`,[]).filter(t=>t.id!==loss.txId));
+  render();
+}
+function lossUndoByTx(pid,tx){const loss=getLosses(pid).find(l=>l.id===tx.lossId);if(loss)lossReverse(pid,loss);return loss?[loss]:[]}
+function lossRedo(pid,tx,saved){
+  const loss=saved&&saved[0];if(!loss)return;
+  const items=stockItems(pid);const it=items.find(i=>i.id===loss.itemId);
+  if(it){it.qtyOnHand=(it.qtyOnHand||0)-loss.qty;it.qtyLost=(it.qtyLost||0)+loss.qty;store.set(`profile:${pid}:inventory`,items)}
+  store.set(lossKey(pid),[loss,...getLosses(pid)]);
+}
+function stockLossesCard(pid){
+  const L=getLosses(pid);const items=stockItems(pid);
+  if(!L.length)return `<div style="font-size:12.5px;color:var(--bone-mute);margin-top:12px;">Lost, damaged or stolen stock? Use <b style="color:var(--bone-dim);">Lost</b> on the item to write it off. It's logged here and counted as a loss, not a sale.</div>`;
+  const units=L.reduce((a,l)=>a+l.qty,0);const val=L.reduce((a,l)=>a+toReporting(l.value,l.currency),0);
+  const sold=items.reduce((a,i)=>a+(i.qtySold||0),0);const rate=units+sold>0?units/(units+sold)*100:0;
+  const by={};L.forEach(l=>{by[l.reason]=(by[l.reason]||0)+toReporting(l.value,l.currency)});
+  return `<div class="card" style="padding:22px;margin-top:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock losses</div><div style="font-size:12px;color:var(--bone-mute);margin-top:3px;">Lost, damaged or written-off stock, counted as a cost in the Ledger</div></div>
+      <div style="display:flex;gap:22px;flex-wrap:wrap;">
+        <div><div class="label">Lost at cost</div><div class="serif mono" style="font-size:20px;color:var(--rust);margin-top:4px;">${fmtReporting(val)}</div></div>
+        <div><div class="label">Units</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${units}</div></div>
+        <div><div class="label">Loss rate</div><div class="serif mono" style="font-size:20px;color:${rate>10?'var(--rust)':'var(--gold)'};margin-top:4px;">${rate.toFixed(0)}%</div><div style="font-size:11px;color:var(--bone-mute);">of units sold or lost</div></div>
+      </div>
+    </div>
+    ${Object.keys(by).length>1?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">${Object.entries(by).map(([r,v])=>`<span class="chip" style="background:var(--ink-3);border:1px solid var(--line);color:var(--bone-dim);">${escapeHtml(r)} · ${fmtReporting(v)}</span>`).join('')}</div>`:''}
+    <table class="table"><thead><tr><th>Date</th><th>Item</th><th>What happened</th><th style="text-align:right;">Units</th><th style="text-align:right;">Loss</th><th></th></tr></thead><tbody>
+      ${L.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(l=>`<tr>
+        <td style="white-space:nowrap;">${fmtShortDate(l.date)}</td>
+        <td><div style="font-weight:500;">${escapeHtml(l.itemName)}</div>${l.notes?`<div style="font-size:11px;color:var(--bone-mute);margin-top:2px;">${escapeHtml(l.notes)}</div>`:''}</td>
+        <td>${escapeHtml(l.reason)}</td>
+        <td class="mono" style="text-align:right;">${l.qty}</td>
+        <td class="mono" style="text-align:right;color:var(--rust);">−${escapeHtml(l.currency)}${(+l.value).toLocaleString('en-GB',{maximumFractionDigits:2})}</td>
+        <td style="text-align:right;"><button class="btn btn-ghost btn-sm" title="Undo write-off" onclick="deleteLoss('${l.id}')">${icon('trash',13)}</button></td>
+      </tr>`).join('')}
+    </tbody></table>
+  </div>`;
+}
+
+// ---------- Sell / Restock from the Inventory page ----------
+// Sell opens the normal Money in window with the product picked, so the real price and the
+// account the money went into are recorded. Restock records what the stock cost and which
+// account paid for it: cash goes down, stock goes up. It is not a cost in the Ledger yet;
+// the cost lands in profit only when the units are sold (or written off).
+function quickSell(itemId){
+  openTxModal();
+  setTimeout(()=>{const s=document.getElementById('t-stock');if(!s)return;s.value=itemId;s.dispatchEvent(new Event('change'))},0);
+}
+const buyKey=pid=>`profile:${pid}:purchases`;
+function getPurchases(pid){return store.get(buyKey(pid),[])||[]}
+function quickRestock(itemId){
+  const pid=state.profileId;const it=stockItems(pid).find(i=>i.id===itemId);if(!it)return;
+  const cur=it.currency||'£';const accts=cashAccounts(pid);const def=pickAccount(pid,cur,null);
+  showModal(`Restock ${escapeHtml(it.name)}`,`<div style="display:flex;flex-direction:column;gap:14px;">
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;">
+      <div><div class="label" style="margin-bottom:6px;">Units bought</div><input class="field mono" id="rs-qty" type="number" min="1" step="1" value="1" oninput="restockHint('${escAttr(itemId)}')"></div>
+      <div><div class="label" style="margin-bottom:6px;">Cost per unit (${escapeHtml(cur)})</div><input class="field mono" id="rs-cost" type="number" min="0" step="0.01" value="${it.costPrice||''}" oninput="restockHint('${escAttr(itemId)}')"></div>
+    </div>
+    <div><div class="label" style="margin-bottom:6px;">Date</div><input class="field" id="rs-date" type="date" value="${today()}"></div>
+    <div><div class="label" style="margin-bottom:6px;">Paid from</div>${accts.length?`<select class="field" id="rs-acct">${accountOptions(pid,def?def.id:'','Don’t take it from an account')}</select>`:newCashSelect('rs-acct','Don’t take it from an account')}</div>
+    <div><div class="label" style="margin-bottom:6px;">Notes</div><input class="field" id="rs-notes" placeholder="e.g. Supplier, order number"></div>
+    <div id="rs-hint" style="font-size:12px;color:var(--bone-mute);line-height:1.5;"></div>
+  </div>`,()=>{
+    const n=parseInt(document.getElementById('rs-qty').value)||0;const c=parseFloat(document.getElementById('rs-cost').value);
+    if(n<=0){alert('Enter how many units you bought.');return false}
+    if(!(c>=0)){alert('Enter what each unit cost.');return false}
+    restock(pid,itemId,n,c,document.getElementById('rs-date').value||today(),document.getElementById('rs-acct').value,document.getElementById('rs-notes').value.trim());
+    return true;
+  },'Add to stock');
+  setTimeout(()=>restockHint(itemId),0);
+}
+function avgCost(onHand,oldCost,n,unit){const h=Math.max(0,onHand||0);return h+n>0?Math.round(((h*(oldCost||0))+n*unit)/(h+n)*100)/100:unit}
+function restockHint(itemId){
+  const it=stockItems(state.profileId).find(i=>i.id===itemId);const h=document.getElementById('rs-hint');if(!it||!h)return;
+  const n=Math.max(0,parseInt(document.getElementById('rs-qty').value)||0),c=parseFloat(document.getElementById('rs-cost').value)||0,cur=it.currency||'£';
+  const nc=avgCost(it.qtyOnHand,it.costPrice,n,c);
+  h.innerHTML=`Total <b style="color:var(--bone);">${escapeHtml(cur)}${(n*c).toFixed(2)}</b> comes out of the account and goes into stock. ${(it.qtyOnHand||0)+n} in stock afterwards.${Math.abs(nc-(it.costPrice||0))>0.004&&(it.qtyOnHand||0)>0?` Cost per unit becomes <b style="color:var(--bone);">${escapeHtml(cur)}${nc.toFixed(2)}</b> (average of old and new stock).`:''} Nothing is added to costs until units are sold or written off.`;
+}
+function restock(pid,itemId,n,unit,date,acctId,notes){
+  const items=stockItems(pid);const it=items.find(i=>i.id===itemId);if(!it)return;
+  const cur=it.currency||'£';const total=Math.round(n*unit*100)/100;
+  if(acctId===NEW_CASH)acctId=ensureCash(pid,cur);
+  const rec={id:uid(),date,itemId,itemName:it.name,qty:n,unitCost:unit,currency:cur,total,notes,prevCost:it.costPrice||0,accountId:acctId||null,acctDelta:0,createdAt:new Date().toISOString()};
+  it.costPrice=(it.qtyOnHand||0)>0?avgCost(it.qtyOnHand,it.costPrice,n,unit):unit;rec.newCost=it.costPrice;
+  it.qtyOnHand=(it.qtyOnHand||0)+n;
+  if(acctId&&total>0){const a=cashAccounts(pid).find(x=>x.id===acctId);if(a){rec.acctDelta=-Math.round(fxConvert(total,cur,a.currency||'£')*100)/100;adjustBalanceItem(pid,acctId,rec.acctDelta);rec.accountName=a.name}}
+  store.set(buyKey(pid),[rec,...getPurchases(pid)]);
+  store.set(`profile:${pid}:inventory`,items);
+  showToast(`${n} × ${it.name} added to stock${rec.accountName?` · ${cur}${total.toFixed(2)} from ${rec.accountName}`:''}`,null,null,3500);
+  render();
+}
+function deletePurchase(id){
+  const pid=state.profileId;const r=getPurchases(pid).find(x=>x.id===id);if(!r)return;
+  if(!confirm(`Undo this restock? ${r.qty} × ${r.itemName} come out of stock${r.acctDelta?` and ${r.currency}${r.total.toFixed(2)} goes back into ${r.accountName||'the account'}`:''}.`))return;
+  const items=stockItems(pid);const it=items.find(i=>i.id===r.itemId);
+  if(it){it.qtyOnHand=(it.qtyOnHand||0)-r.qty;if(Math.abs((it.costPrice||0)-(r.newCost||0))<0.005)it.costPrice=r.prevCost;store.set(`profile:${pid}:inventory`,items)}
+  if(r.accountId&&r.acctDelta)adjustBalanceItem(pid,r.accountId,-r.acctDelta);
+  store.set(buyKey(pid),getPurchases(pid).filter(x=>x.id!==id));
+  render();
+}
+function stockPurchasesCard(pid){
+  const P=getPurchases(pid);if(!P.length)return '';
+  const tot=P.reduce((a,p)=>a+toReporting(p.total,p.currency),0),units=P.reduce((a,p)=>a+p.qty,0);
+  return `<div class="card" style="padding:22px;margin-top:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock bought</div><div style="font-size:12px;color:var(--bone-mute);margin-top:3px;">Restocks: cash turned into stock. Becomes a cost when sold or written off.</div></div>
+      <div style="display:flex;gap:22px;"><div><div class="label">Spent</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${fmtReporting(tot)}</div></div><div><div class="label">Units</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${units}</div></div></div>
+    </div>
+    <table class="table"><thead><tr><th>Date</th><th>Item</th><th style="text-align:right;">Units</th><th style="text-align:right;">Each</th><th style="text-align:right;">Total</th><th>Paid from</th><th></th></tr></thead><tbody>
+      ${P.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(p=>`<tr>
+        <td style="white-space:nowrap;">${fmtShortDate(p.date)}</td>
+        <td><div style="font-weight:500;">${escapeHtml(p.itemName)}</div>${p.notes?`<div style="font-size:11px;color:var(--bone-mute);margin-top:2px;">${escapeHtml(p.notes)}</div>`:''}</td>
+        <td class="mono" style="text-align:right;">${p.qty}</td>
+        <td class="mono" style="text-align:right;">${escapeHtml(p.currency)}${(+p.unitCost).toLocaleString('en-GB',{maximumFractionDigits:2})}</td>
+        <td class="mono" style="text-align:right;">${escapeHtml(p.currency)}${(+p.total).toLocaleString('en-GB',{maximumFractionDigits:2})}</td>
+        <td style="font-size:12.5px;color:var(--bone-dim);">${p.accountName?escapeHtml(p.accountName):'—'}</td>
+        <td style="text-align:right;"><button class="btn btn-ghost btn-sm" title="Undo restock" onclick="deletePurchase('${p.id}')">${icon('trash',13)}</button></td>
+      </tr>`).join('')}
+    </tbody></table>
+  </div>`;
+}
+// Inventory KPIs from what was actually recorded in the Ledger (list prices only fill gaps)
+function invLedgerTotals(pid,items,defCur){
+  const txs=store.get(`profile:${pid}:transactions`,[])||[];let rev=0,cogs=0,est=false;
+  items.forEach(i=>{
+    const cur=i.currency||defCur;
+    const R=txs.filter(t=>t.type==='revenue'&&t.sourceItemId===i.id);
+    const C=txs.filter(t=>t.type==='cost'&&t.sourceItemId===i.id&&(t.cogsFor||/^COGS/.test(t.description||'')));
+    const ru=R.reduce((a,t)=>a+(t.stockQty||1),0),cu=C.reduce((a,t)=>a+(t.stockQty||1),0);
+    rev+=R.reduce((a,t)=>a+toReporting(t.amount||0,t.currency||cur),0);
+    cogs+=C.reduce((a,t)=>a+toReporting(t.amount||0,t.currency||cur),0);
+    const mr=Math.max(0,(i.qtySold||0)-ru),mc=Math.max(0,(i.qtySold||0)-cu);
+    if(mr||mc)est=true;
+    rev+=toReporting(mr*(i.salePrice||0),cur);cogs+=toReporting(mc*(i.costPrice||0),cur);
+  });
+  return {rev,cogs,est};
+}
+
 // ======================================================================
 // INSIGHTS — personal cash flow, goals, tax set-aside, runway, forecast
 // ======================================================================
@@ -7279,7 +7622,9 @@ function renderCashflow(){
   const byKind=k=>sumMoves(fyIn.filter(m=>m.kind===k),'to');
   const fyBills=sumBills(bills.filter(b=>b.date&&inFiscalYear(b.date,fy)));
   const months=lastMonths(12).map(x=>({label:x.label,in:sumMoves(inMoves.filter(m=>monthKey(m.date)===x.k),'to'),out:sumBills(bills.filter(b=>b.date&&monthKey(b.date)===x.k))}));
-  const avgIn=months.slice(-3).reduce((a,b)=>a+b.in,0)/3,avgOut=months.slice(-3).reduce((a,b)=>a+b.out,0)/3;
+  // average over the last 3 months, but only from the first month you have any records
+  const __l3=months.slice(-3);const __f=__l3.findIndex(m=>m.in||m.out);const __n=__f<0?1:__l3.length-__f;
+  const avgIn=__l3.reduce((a,b)=>a+b.in,0)/__n,avgOut=__l3.reduce((a,b)=>a+b.out,0)/__n;
   // bills by type this FY
   const bt={};bills.filter(b=>b.date&&inFiscalYear(b.date,fy)).forEach(b=>{const k=b.type||'Other';bt[k]=(bt[k]||0)+toReporting(b.amount||0,b.currency||'£')});
   const btRows=Object.entries(bt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,value:v,right:`${fmtReporting(v)} · ${fyBills?Math.round(v/fyBills*100):0}%`,color:BILL_COLORS[k]||'#7d86b0'}));
@@ -7290,17 +7635,17 @@ function renderCashflow(){
 
   return `<div class="page" style="max-width:1300px;">
     <div class="header-row header-mobile">
-      <div><div class="label" style="margin-bottom:6px;">Personal finances</div>
+      <div><div class="label" style="margin-bottom:6px;">Money</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;">Cash flow</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">What your businesses pay you, against what you spend.</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn" onclick="navigate('bills');setTimeout(()=>openBillModal(),60)">${icon('plus',14)} Bill</button>
+        <button class="btn" onclick="navigate('bills');setTimeout(()=>openBillModal(),60)">${icon('plus',14)} Add bill</button>
         <button class="btn btn-primary" onclick="openMoveModal(null,{to:'personal'})">${icon('transfer',14)} Move money</button>
       </div>
     </div>
     <div class="stagger grid-3" style="margin-bottom:16px;">
-      ${anaKpi('Paid to you this month',fmtReporting(inM),{sub:`avg ${fmtReporting(avgIn)} a month`,accent:'var(--jade)'})}
-      ${anaKpi('Bills this month',fmtReporting(billsM),{sub:`avg ${fmtReporting(avgOut)} a month`,accent:'var(--gold)'})}
+      ${anaKpi('Paid to you this month',fmtReporting(inM),{sub:__n<2?'first month of records':`avg ${fmtReporting(avgIn)} a month · last ${__n} months`,accent:'var(--jade)'})}
+      ${anaKpi('Bills this month',fmtReporting(billsM),{sub:__n<2?'first month of records':`avg ${fmtReporting(avgOut)} a month · last ${__n} months`,accent:'var(--gold)'})}
       ${anaKpi('Left over',fmtReporting(left),{accent:left>=0?'var(--ember)':'var(--rust)',sub:left<0?'spending more than you’re paying yourself':'this month'})}
       ${anaKpi('Savings rate',rate===null?'—':Math.round(rate)+'%',{sub:'of what you paid yourself',accent:rate===null?'var(--bone)':rate>=20?'var(--jade)':rate>=0?'var(--gold)':'var(--rust)'})}
     </div>
@@ -7342,8 +7687,11 @@ function bizNumbers(pid){
   const cash=accts.reduce((a,b)=>a+toReporting(b.amount||0,b.currency||cur),0);
   // average monthly net over the last 3 complete months
   const prev3=[1,2,3].map(i=>monthKey(new Date(now.getFullYear(),now.getMonth()-i,1)));
-  const net3=txs.filter(t=>t.date&&prev3.includes(monthKey(t.date))).reduce((a,t)=>a+(t.type==='revenue'?1:-1)*rep(t),0)/3;
-  const out3=getMoves().filter(m=>m.from===pid&&prev3.includes(monthKey(m.date))&&m.kind!=='salary').reduce((a,m)=>a+toReporting(m.amount,m.currency),0)/3;
+  // only count complete months since the business's first record (a 1-month-old business isn't averaged over 3)
+  const __first=[...txs.map(t=>t.date),...getMoves().filter(m=>m.from===pid||m.to===pid).map(m=>m.date)].filter(Boolean).sort()[0];
+  const __m3=__first?prev3.filter(k=>k>=monthKey(__first)).length:0;const __d=Math.max(1,__m3);
+  const net3=__m3?txs.filter(t=>t.date&&prev3.includes(monthKey(t.date))).reduce((a,t)=>a+(t.type==='revenue'?1:-1)*rep(t),0)/__d:0;
+  const out3=__m3?getMoves().filter(m=>m.from===pid&&prev3.includes(monthKey(m.date))&&m.kind!=='salary').reduce((a,m)=>a+toReporting(m.amount,m.currency),0)/__d:0;
   return {meta,cur,txs,mRev,mCost,mNet:mRev-mCost,fy,fyRev,fyCostEx,fyTax,fyProfit:fyRev-fyCostEx,cash,accts,net3,out3,burn:net3-out3};
 }
 function progressBar(v,target,color){
@@ -7629,7 +7977,7 @@ function renderFxRateInputs(fx){
 // ---------- user, sections ----------
 const SECTION_DEFS=[
   {key:'money',label:'Bills, cash flow & net worth',desc:'Personal spending, what your businesses pay you, and everything you own and owe'},
-  {key:'routine',label:'Daily routine',desc:'Tick off daily habits'},
+  {key:'routine',label:'Habits',desc:'Tick off what you do each day'},
   {key:'gym',label:'Gym log',desc:'Training days and body weight'},
   {key:'running',label:'Running',desc:'Runs, distance and pace'}
 ];
@@ -7640,7 +7988,7 @@ function userName(){return (store.get('settings:user',{})||{}).name||''}
 function greeting(){const h=new Date().getHours();return h<5?'Working late':h<12?'Good morning':h<18?'Good afternoon':'Good evening'}
 
 // ---------- routing (overrides) ----------
-const PERSONAL_VIEWS=['today','command','profiles','daily','running','routine','bills','personalBalance','settings','cashflow','tasks','goals','renewals','people','checkin'];
+const PERSONAL_VIEWS=['today','calendar','command','profiles','daily','running','routine','bills','personalBalance','settings','cashflow','tasks','goals','renewals','people','checkin'];
 function navigate(view,profileId=null){
   state.view=view;
   if(profileId)state.profileId=profileId;
@@ -7657,6 +8005,7 @@ function navigate(view,profileId=null){
 function renderView(){
   switch(state.view){
     case'today':return renderToday();
+    case'calendar':return renderCalendar();
     case'tasks':return renderTasks();
     case'goals':return renderGoals();
     case'renewals':return renderRenewals();
@@ -7711,6 +8060,7 @@ function renderSidebar(){
     <button class="btn btn-primary" onclick="openMoveModal()" style="width:100%;justify-content:center;margin-bottom:4px;">${icon('transfer',14)} Move money</button>
     ${group('Overview')}
     ${navBtn('today','Today','sun')}
+    ${navBtn('calendar','Calendar','calendar')}
     ${navBtn('command','Command Centre','dashboard')}
     ${navBtn('profiles','Businesses','building')}
     ${personal}
@@ -8339,7 +8689,7 @@ function submitCheckinNote(el){
 }
 function deleteCheckin(id){
   const a=lget('checkins');const i=a.findIndex(x=>x.id===id);if(i<0)return;const [gone]=a.splice(i,1);lset('checkins',a);render();
-  showToast('Entry deleted','Undo',()=>{const b=lget('checkins');b.push(gone);lset('checkins',b);render()});
+  showToast('Entry deleted','Undo',()=>{const b=lget('checkins');if(!b.some(x=>x.id===gone.id))b.splice(Math.min(i,b.length),0,gone);lset('checkins',b);render()},30000);
 }
 function checkinWidget({compact=false}={}){
   const c=getCheckin(today())||{};
@@ -8349,11 +8699,29 @@ function checkinWidget({compact=false}={}){
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;"><span style="font-size:11.5px;color:var(--bone-mute);">${PHONE?'':'Enter to save · Shift+Enter for a new line'}</span><button type="button" id="ci-save" class="btn btn-primary" onclick="submitCheckinNote()" ${c.note?'disabled':''}>${c.note?'✓ Saved':'Save entry'}</button></div>`}</div>`;
 }
 function checkinTrend(days=30){
+  // one column per day; each measure gets its own line. Same score on the same day is nudged
+  // apart so nothing hides behind anything else. Days you skipped are bridged with a dashed line.
   const pts=[];for(let i=days-1;i>=0;i--){const d=addDays(today(),-i);pts.push({d,c:getCheckin(d)})}
-  const W=600,H=150,P=18;const x=i=>P+i*(W-2*P)/(days-1),y=v=>H-P-(v-1)*(H-2*P)/4;
-  const line=(k,col)=>{let path='',pen=false;pts.forEach((p,i)=>{const v=p.c?.[k];if(v){path+=`${pen?'L':'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `;pen=true}else pen=false});const dots=pts.map((p,i)=>p.c?.[k]?`<circle cx="${x(i).toFixed(1)}" cy="${y(p.c[k]).toFixed(1)}" r="3.2" fill="${col}"/>`:'').join('');return `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>${dots}`};
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:200px;">${[1,2,3,4,5].map(v=>`<line x1="${P}" x2="${W-P}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="2 5"/>`).join('')}${line('energy','#ffb547')}${line('mood','#b57cff')}${line('sleep','#3fb4ff')}</svg>
-    <div style="display:flex;gap:16px;font-size:11.5px;color:var(--bone-mute);margin-top:6px;">${CHECK_DIMS.map(([k,l,c])=>`<span><span style="display:inline-block;width:10px;height:3px;background:${c};margin-right:6px;vertical-align:middle;border-radius:2px;"></span>${l}</span>`).join('')}<span style="margin-left:auto;">1 = low · 5 = great</span></div>`;
+  const W=640,H=190,L=30,R=12,T=12,B=30;
+  const x=i=>L+i*(W-L-R)/(days-1),y=v=>T+(5-v)*(H-T-B)/4;
+  const off={energy:-3.5,mood:0,sleep:3.5};
+  const n=pts.filter(p=>p.c&&(p.c.energy||p.c.mood||p.c.sleep)).length;
+  const line=(k,col)=>{
+    const P=pts.map((p,i)=>p.c&&p.c[k]?{i,v:p.c[k],d:p.d}:null).filter(Boolean);
+    let segs='';for(let a=1;a<P.length;a++){const p=P[a-1],q=P[a];const gap=q.i-p.i>1;
+      segs+=`<line x1="${x(p.i).toFixed(1)}" y1="${(y(p.v)+off[k]).toFixed(1)}" x2="${x(q.i).toFixed(1)}" y2="${(y(q.v)+off[k]).toFixed(1)}" stroke="${col}" stroke-width="${gap?1.4:2.2}" ${gap?'stroke-dasharray="3 4" opacity=".55"':''} stroke-linecap="round"/>`}
+    const dots=P.map(p=>`<circle cx="${x(p.i).toFixed(1)}" cy="${(y(p.v)+off[k]).toFixed(1)}" r="4" fill="${col}" stroke="var(--panel-solid,#0b1236)" stroke-width="1.5"><title>${fmtShortDate(p.d)} · ${k[0].toUpperCase()+k.slice(1)} ${p.v}</title></circle>`).join('');
+    return segs+dots;
+  };
+  const ticks=[0,7,14,21,days-1].filter(i=>i<days);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:240px;" role="img" aria-label="Energy, mood and sleep over the last ${days} days">
+    ${[1,2,3,4,5].map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="2 5"/><text x="${L-10}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--bone-mute)">${v}</text>`).join('')}
+    ${pts.map((p,i)=>p.c&&(p.c.energy||p.c.mood||p.c.sleep)?`<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H-B}" stroke="var(--line)" opacity=".6"/>`:'').join('')}
+    ${ticks.map(i=>`<text x="${x(i)}" y="${H-10}" text-anchor="${i===0?'start':i===days-1?'end':'middle'}" font-size="11" fill="var(--bone-mute)">${i===days-1?'Today':fmtShortDate(pts[i].d)}</text>`).join('')}
+    ${CHECK_DIMS.map(([k,l,c])=>line(k,c)).join('')}
+  </svg>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--bone-mute);margin-top:6px;">${CHECK_DIMS.map(([k,l,c])=>`<span><span style="display:inline-block;width:10px;height:3px;background:${c};margin-right:6px;vertical-align:middle;border-radius:2px;"></span>${l}</span>`).join('')}<span style="margin-left:auto;">1 = low · 5 = great · dashed = days you didn’t check in</span></div>
+    ${n<5?`<div style="font-size:12px;color:var(--bone-dim);margin-top:8px;">${n} check-in${n===1?'':'s'} in the last ${days} days. Check in most days and the pattern becomes clear within a couple of weeks.</div>`:''}`;
 }
 function checkinAvg(k,days){const v=[];for(let i=0;i<days;i++){const c=getCheckin(addDays(today(),-i));if(c&&c[k])v.push(c[k])}return v.length?v.reduce((a,b)=>a+b,0)/v.length:null}
 function checkinStreak(){let n=0;for(let i=0;;i++){const c=getCheckin(addDays(today(),-i));if(c&&(c.energy||c.mood||c.sleep))n++;else if(i===0)continue;else break}return n}
@@ -8426,7 +8794,7 @@ function buildAgenda(){
     });
     store.get(`profile:${p.id}:balance`,[]).filter(b=>b.kind==='liability'&&b.dueDate&&b.dueDate<=addDays(t,7)).forEach(b=>{
       const d=daysUntil(b.dueDate);
-      push({sev:d<0?3:d===0?2:1,date:b.dueDate,icon:'receipt',color:'var(--rust)',title:`${b.name} due`,sub:`${p.name} · ${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(b.dueDate)}`,act:`navigate('balance','${p.id}')`,actLabel:'Open'});
+      push({sev:d<0?3:d===0?2:1,date:b.dueDate,icon:'receipt',color:'var(--rust)',title:`${b.name} due`,sub:`${p.name} · ${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(b.dueDate)}`,act:`navigate('balance','${p.id}');setTimeout(()=>openBalanceModal('${p.id}','liability','${b.id}'),80)`,actLabel:'Open'});
     });
     const leads=store.get(`profile:${p.id}:contacts`,[]).filter(c=>c.nextActionDate&&c.nextActionDate<=t&&!['Won','Lost','Closed - unreachable','Closed - Not interested'].includes(c.stage));
     if(leads.length)push({sev:leads.some(c=>c.nextActionDate<t)?3:2,date:t,icon:'users',color:p.color,title:`${leads.length} follow-up${leads.length===1?'':'s'} due`,sub:`${p.name} · ${leads.slice(0,3).map(c=>c.name).join(', ')}${leads.length>3?'…':''}`,act:`navigate('contacts','${p.id}')`,actLabel:'Open'});
@@ -8438,12 +8806,12 @@ function buildAgenda(){
   // personal liabilities
   store.get('personal:balance',[]).filter(b=>b.kind==='liability'&&b.dueDate&&b.dueDate<=addDays(t,7)).forEach(b=>{
     const d=daysUntil(b.dueDate);
-    push({sev:d<0?3:d===0?2:1,date:b.dueDate,icon:'receipt',color:'var(--rust)',title:`${b.name} due`,sub:`${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(b.dueDate)}`,act:`navigate('personalBalance')`,actLabel:'Open'});
+    push({sev:d<0?3:d===0?2:1,date:b.dueDate,icon:'receipt',color:'var(--rust)',title:`${b.name} due`,sub:`${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(b.dueDate)}`,act:`openBalanceModal('personal','liability','${b.id}')`,actLabel:'Open'});
   });
   // recurring bills coming up
   if(sectionOn('money'))store.get('bills:log',[]).filter(b=>b.recurring==='monthly').forEach(b=>{
     const nd=nextRecurringDate(b.date);
-    if(nd<=addDays(t,3))push({sev:nd===t?2:1,date:nd,icon:'receipt',color:'var(--gold)',title:`${b.description||b.type} due`,sub:`${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(nd)} · added automatically`,act:`navigate('bills')`,actLabel:'Bills'});
+    if(nd<=addDays(t,3))push({sev:nd===t?2:1,date:nd,icon:'receipt',color:'var(--gold)',title:`${b.description||b.type} due`,sub:`${b.currency||'£'}${Math.round(b.amount||0).toLocaleString('en-GB')} · ${relDay(nd)} · added automatically`,act:`openBillModal('${b.id}')`,actLabel:'Open'});
   });
   // budgets
   if(sectionOn('money')){const now=new Date();const mp=now.getDate()/new Date(now.getFullYear(),now.getMonth()+1,0).getDate()*100;
@@ -8457,7 +8825,7 @@ function buildAgenda(){
       .forEach(({p,s})=>push({sev:1,date:t,icon:'heart',color:'var(--violet)',title:`Reach out to ${p.name}`,sub:s.days===null?'Not logged yet':`Last in touch ${s.days} days ago`,act:`markContacted('${p.id}')`,actLabel:'Done'}));
   }
   // goals near target
-  if(sectionOn('goals'))lget('goals').filter(g=>g.status!=='done'&&g.target&&daysUntil(g.target)<=14&&goalProgress(g)<100).forEach(g=>push({sev:daysUntil(g.target)<0?3:1,date:g.target,icon:'flag',color:GOAL_COLORS[g.area],title:`Goal ${daysUntil(g.target)<0?'past its date':'deadline close'}: ${g.title}`,sub:`${goalProgress(g)}% done · target ${fmtShortDate(g.target)}`,act:`navigate('goals')`,actLabel:'Open'}));
+  if(sectionOn('goals'))lget('goals').filter(g=>g.status!=='done'&&g.target&&daysUntil(g.target)<=14&&goalProgress(g)<100).forEach(g=>push({sev:daysUntil(g.target)<0?3:1,date:g.target,icon:'flag',color:GOAL_COLORS[g.area],title:`Goal ${daysUntil(g.target)<0?'past its date':'deadline close'}: ${g.title}`,sub:`${goalProgress(g)}% done · target ${fmtShortDate(g.target)}`,act:`openGoalModal('${g.id}')`,actLabel:'Open'}));
   return items.sort((a,b)=>b.sev-a.sev||a.date.localeCompare(b.date));
 }
 function agendaPaid(pid,id){const prev=state.profileId;state.profileId=pid;markTxPaid(id);state.profileId=prev;render()}
@@ -8507,7 +8875,7 @@ function renderToday(){
         <button class="btn btn-primary" onclick="openMoveModal()">${icon('transfer',14)} Move money</button>
       </div>
     </div>
-    <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
+    <div class="stagger grid-mobile-1" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start;">
       <div class="card" style="padding:22px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="serif" style="font-size:18px;font-weight:500;">Your top 3</div><span class="mono" style="font-size:12px;color:var(--bone-mute);">${top.length}/3</span></div>
         <div style="font-size:12px;color:var(--bone-mute);margin-bottom:8px;">The three things that would make today a win. Star tasks to add them.</div>
@@ -8515,19 +8883,19 @@ function renderToday(){
         ${top.length<3?`<div style="display:flex;gap:8px;margin:10px 0 4px;"><input class="field" id="top-quick" placeholder="${top.length?'Add another…':'What matters most today?'}" onkeydown="if(event.key==='Enter')quickAddTask('top-quick',{top:true})"></div>`:''}
         ${dueNow.length?`<div class="label" style="margin:16px 0 2px;">Also due${B.overdue.length?` · <span style="color:var(--rust);">${B.overdue.length} overdue</span>`:''}</div>${dueNow.slice(0,6).map(x=>taskRow(x)).join('')}${dueNow.length>6?`<a href="#" onclick="navigate('tasks');return false;" style="font-size:12px;color:var(--ember);display:inline-block;margin-top:8px;">${dueNow.length-6} more in Tasks</a>`:''}`:''}
       </div>
+      ${anaCard('Needs attention',agenda.length?`${agenda.length} item${agenda.length===1?'':'s'} across your businesses and life`:'Invoices, bills, renewals, birthdays, follow-ups and cash warnings show up here',agenda.length?agenda.slice(0,12).map(agendaRow).join(''):`<div style="font-size:13px;color:var(--bone-dim);padding:6px 0;">${icon('check',13)} All clear.</div>`)}
+    </div>
+    ${dayPlanCard({compact:true})}
+    <div class="stagger grid-mobile-1" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start;">
       ${sectionOn('checkin')?`<div class="card" style="padding:22px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="serif" style="font-size:18px;font-weight:500;">Check-in</div>${checked?`<span style="font-size:11.5px;color:var(--jade);">${icon('check',12)} done</span>`:''}</div>
         <div style="font-size:12px;color:var(--bone-mute);margin-bottom:12px;">How are you today? 1 = low · 5 = great</div>
         ${checkinWidget()}
         <div style="margin-top:10px;"><a href="#" onclick="navigate('checkin');return false;" style="font-size:12px;color:var(--ember);">See trends</a></div>
-      </div>`:moneySnapshot()}
-    </div>
-    ${dayPlanCard({compact:true})}
-    <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
-      ${anaCard('Needs attention',agenda.length?`${agenda.length} item${agenda.length===1?'':'s'} across your businesses and life`:'Invoices, bills, renewals, birthdays, follow-ups and cash warnings show up here',agenda.length?agenda.slice(0,12).map(agendaRow).join(''):`<div style="font-size:13px;color:var(--bone-dim);padding:6px 0;">${icon('check',13)} All clear.</div>`)}
+      </div>`:''}
       <div style="display:flex;flex-direction:column;gap:16px;">
-        ${sectionOn('checkin')?moneySnapshot():''}
         ${habitsCard()}
+        ${moneySnapshot()}
       </div>
     </div>
     ${sectionOn('goals')?`<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 12px;"><div class="serif" style="font-size:18px;">Goals in focus</div><a href="#" onclick="navigate('goals');return false;" style="font-size:12.5px;color:var(--ember);">All goals</a></div>
@@ -8845,6 +9213,342 @@ function runTimedReminders(){
   }catch(e){console.error('timed reminders',e)}
 }
 function startReminders(){setTimeout(runReminders,4000);setInterval(runReminders,30*60*1000);setInterval(runTimedReminders,60*1000);setTimeout(runTimedReminders,6000)}
+// ============================================================
+// CALENDAR — one calendar for everything in Atlas that has a date.
+// Views: Day · 3 days · Week · Month · Agenda (week view is Mac/iPad only).
+// Sources: tasks, your own events, bills, money due, follow-ups, birthdays,
+// renewals, goal targets and workouts. Each can be shown or hidden.
+// ============================================================
+const CAL_H=48; // pixels per hour in the time grid
+const CAL_CATS=[
+  {k:'task',l:'Tasks',c:'#7aa2ff',on:()=>sectionOn('tasks')},
+  {k:'event',l:'Events',c:'#4fe3f0',on:()=>true},
+  {k:'money',l:'Money',c:'#ffb547',on:()=>sectionOn('money')},
+  {k:'followup',l:'Follow-ups',c:'#3df5a8',on:()=>store.get('profiles:list',[]).some(p=>!p.archived)},
+  {k:'birthday',l:'Birthdays',c:'#ffe066',on:()=>sectionOn('people')},
+  {k:'renewal',l:'Renewals',c:'#ff5c7a',on:()=>sectionOn('renewals')},
+  {k:'goal',l:'Goals',c:'#b57cff',on:()=>sectionOn('goals')},
+  {k:'health',l:'Workouts',c:'#5be0c0',on:()=>sectionOn('gym')||sectionOn('running')||sectionOn('routine')}
+];
+const calCat=k=>CAL_CATS.find(c=>c.k===k)||CAL_CATS[1];
+const calSmall=()=>!!PHONE&&!(typeof TABLET!=='undefined'&&TABLET);
+function calViews(){return calSmall()?[['day','Day'],['3day','3 days'],['month','Month'],['agenda','Agenda']]:[['day','Day'],['week','Week'],['month','Month'],['agenda','Agenda']]}
+function calState(){
+  if(!window._cal){
+    let v=null;try{v=localStorage.getItem('atlas-cal-view-'+(calSmall()?'s':'l'))}catch(e){}
+    window._cal={view:v||(calSmall()?'3day':'week'),date:today()};
+  }
+  const c=window._cal;if(!calViews().some(([k])=>k===c.view))c.view=calSmall()?'3day':'week';
+  return c;
+}
+function calHidden(){return store.get('settings:calHidden',['health'])||[]}
+function calToggleCat(k){const h=calHidden();store.set('settings:calHidden',h.includes(k)?h.filter(x=>x!==k):[...h,k]);render()}
+function calSetView(v){const c=calState();c.view=v;try{localStorage.setItem('atlas-cal-view-'+(calSmall()?'s':'l'),v)}catch(e){}window._calScrollKey=null;render()}
+function calGo(n){
+  const c=calState();
+  if(n===0)c.date=today();
+  else if(c.view==='month'){const d=new Date(c.date+'T12:00:00');const t=new Date(d.getFullYear(),d.getMonth()+n,1);const dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();t.setDate(Math.min(d.getDate(),dim));c.date=calIso(t)}
+  else c.date=addDays(c.date,n*({day:1,'3day':3,week:7,agenda:30}[c.view]||1));
+  render();
+}
+function calOpenDay(date){const c=calState();c.date=date;c.view='day';window._calScrollKey=null;render()}
+const calIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const calMonday=date=>{const d=new Date(date+'T12:00:00');return addDays(date,-((d.getDay()+6)%7))};
+function calRange(){
+  const c=calState();
+  if(c.view==='day')return [c.date,c.date];
+  if(c.view==='3day')return [c.date,addDays(c.date,2)];
+  if(c.view==='week'){const s=calMonday(c.date);return [s,addDays(s,6)]}
+  if(c.view==='agenda')return [c.date,addDays(c.date,29)];
+  const d=new Date(c.date+'T12:00:00');const first=calIso(new Date(d.getFullYear(),d.getMonth(),1));const last=calIso(new Date(d.getFullYear(),d.getMonth()+1,0));
+  const s=calMonday(first);let e=addDays(calMonday(last),6);
+  return [s,e];
+}
+function calTitle(){
+  const c=calState();const [s,e]=calRange();const d=new Date(c.date+'T12:00:00');
+  const f=(x,o)=>new Date(x+'T12:00:00').toLocaleDateString('en-GB',o);
+  if(c.view==='month')return d.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  if(c.view==='day')return f(s,{weekday:calSmall()?'short':'long',day:'numeric',month:'long',year:'numeric'});
+  if(c.view==='agenda'&&calSmall())return `From ${f(s,{day:'numeric',month:'short'})}`;
+  const sm=s.slice(0,7)===e.slice(0,7);
+  return `${f(s,{day:'numeric',month:sm?undefined:'short'})} – ${f(e,{day:'numeric',month:'short',year:'numeric'})}`;
+}
+
+// ---------- gather events ----------
+function calEvents(s,e){
+  const out=[];const t=today();
+  const inR=d=>d&&d>=s&&d<=e;
+  const add=(o)=>{if(inR(o.date))out.push(o)};
+  const mins=hm=>typeof hmToMin==='function'?hmToMin(hm):0;
+  // monthly repeats from a start date (bills, recurring money)
+  const monthly=(from,fn)=>{if(!from)return;const d0=new Date(from+'T12:00:00');for(let k=1;k<=36;k++){const d=new Date(d0.getFullYear(),d0.getMonth()+k,1);const dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(d0.getDate(),dim));const ds=calIso(d);if(ds>e)break;if(ds>=s)fn(ds)}};
+  const profiles=store.get('profiles:list',[]).filter(p=>!p.archived);
+  const pName=id=>(profiles.find(p=>p.id===id)||{}).name||'';
+  const money=(cur,a)=>`${cur||'£'}${Math.round(+a||0).toLocaleString('en-GB')}`;
+  // tasks
+  if(sectionOn('tasks'))lget('tasks').forEach(x=>{if(!inR(x.due))return;
+    const st=x.time?mins(x.time):null;
+    add({id:'t'+x.id,date:x.due,start:st,end:st!=null?st+Math.max(15,+x.duration||30):null,title:x.title,sub:areaName(x.area),cat:'task',done:!!x.done,overdue:!x.done&&x.due<t,act:`openTaskModal('${x.id}')`,drag:{kind:'task',id:x.id}})});
+  // your own events
+  store.get('calendar:notes',[]).forEach(n=>{if(!n.date)return;const st=n.time?mins(n.time):null;
+    add({id:'n'+n.id,date:n.date.slice(0,10),start:st,end:st!=null?st+Math.max(15,+n.duration||60):null,title:n.title,sub:n.body||'',cat:'event',color:n.color&&n.color!=='#4fe3f0'?n.color:null,act:`calEditEvent('${n.id}')`,drag:{kind:'event',id:n.id}})});
+  if(sectionOn('money')){
+    store.get('bills:log',[]).forEach(b=>{
+      add({id:'b'+b.id,date:b.date,title:`${b.description||b.type||'Bill'} · ${money(b.currency,b.amount)}`,sub:'Bill',cat:'money',act:`openBillModal('${b.id}')`});
+      if(b.recurring==='monthly')monthly(b.date,ds=>add({id:'bf'+b.id+ds,date:ds,title:`${b.description||b.type||'Bill'} · ${money(b.currency,b.amount)}`,sub:'Bill · expected (repeats monthly)',cat:'money',planned:true,act:`openBillModal('${b.id}')`}));
+    });
+    store.get('personal:balance',[]).filter(b=>b.kind==='liability'&&b.dueDate).forEach(b=>add({id:'l'+b.id,date:b.dueDate,title:`${b.name} due · ${money(b.currency,b.amount)}`,sub:'Personal · owed',cat:'money',act:`openBalanceModal('personal','liability','${b.id}')`}));
+  }
+  profiles.forEach(p=>{
+    if(sectionOn('money')){
+      store.get(`profile:${p.id}:balance`,[]).filter(b=>b.kind==='liability'&&b.dueDate).forEach(b=>add({id:'l'+b.id,date:b.dueDate,title:`${b.name} due · ${money(b.currency,b.amount)}`,sub:`${p.name} · owed`,cat:'money',act:`navigate('balance','${p.id}');setTimeout(()=>openBalanceModal('${p.id}','liability','${b.id}'),80)`}));
+      const txs=store.get(`profile:${p.id}:transactions`,[]);
+      txs.filter(x=>x.type==='revenue'&&x.paid===false&&x.dueDate).forEach(x=>add({id:'r'+x.id,date:x.dueDate,title:`${x.dueDate<t?'Overdue: ':'Invoice due: '}${x.description||'payment'} · ${money(x.currency,x.amount)}`,sub:`${p.name} · waiting to be paid`,cat:'money',overdue:x.dueDate<t,act:`navigate('transactions','${p.id}');setTimeout(()=>openTxModal('${x.id}'),80)`}));
+      txs.filter(x=>x.recurring==='monthly').forEach(x=>monthly(x.date,ds=>add({id:'rf'+x.id+ds,date:ds,title:`${x.description||(x.type==='revenue'?'Money in':'Money out')} · ${x.type==='revenue'?'+':'−'}${money(x.currency,x.amount)}`,sub:`${p.name} · expected (repeats monthly)`,cat:'money',planned:true,act:`navigate('transactions','${p.id}');setTimeout(()=>openTxModal('${x.id}'),80)`})));
+    }
+    store.get(`profile:${p.id}:contacts`,[]).filter(c=>c.nextActionDate&&!['Won','Lost','Closed - unreachable','Closed - Not interested'].includes(c.stage)).forEach(c=>
+      add({id:'c'+c.id,date:c.nextActionDate,title:`${c.name}: ${c.nextAction||'Follow up'}`,sub:p.name,cat:'followup',color:p.color,overdue:c.nextActionDate<t,act:`navigate('contacts','${p.id}');setTimeout(()=>openContactDetailModal('${c.id}'),80)`}));
+  });
+  if(sectionOn('people'))lget('people').filter(x=>x.birthday).forEach(x=>{const [,m,d]=x.birthday.split('-').map(Number);
+    for(let y=+s.slice(0,4);y<=+e.slice(0,4);y++){const ds=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;add({id:'p'+x.id+y,date:ds,title:`${x.name}’s birthday`,sub:x.birthday.slice(0,4)>'1900'?`Turns ${y-+x.birthday.slice(0,4)}`:'',cat:'birthday',act:`openPersonModal('${x.id}')`})}});
+  if(sectionOn('renewals'))lget('renewals').filter(r=>r.expires).forEach(r=>add({id:'w'+r.id,date:r.expires,title:`${r.name} expires`,sub:r.type||'Renewal',cat:'renewal',act:`openRenewalModal('${r.id}')`}));
+  if(sectionOn('goals'))lget('goals').filter(g=>g.target&&g.status!=='done').forEach(g=>add({id:'g'+g.id,date:g.target,title:`Goal: ${g.title}`,sub:'Target date',cat:'goal',act:`openGoalModal('${g.id}')`}));
+  store.get('daily:log',[]).filter(l=>l.gym&&l.date).forEach(l=>add({id:'y'+l.id,date:l.date,title:l.split||'Gym',sub:'Gym log',cat:'health',done:true,act:`openDailyModal('${l.id}')`}));
+  store.get('running:log',[]).filter(r=>r.date).forEach(r=>add({id:'u'+r.id,date:r.date,title:`Run${r.distance?' · '+r.distance+' km':''}`,sub:'Running',cat:'health',done:true,act:`openRunModal('${r.id}')`}));
+  const hid=calHidden();const live=new Set(CAL_CATS.filter(c=>c.on()).map(c=>c.k));
+  return out.filter(o=>live.has(o.cat)&&!hid.includes(o.cat)).sort((a,b)=>(a.date<b.date?-1:a.date>b.date?1:0)||((a.start??-1)-(b.start??-1))||String(a.title).localeCompare(String(b.title)));
+}
+const calColor=o=>o.color||calCat(o.cat).c;
+function calByDate(list){const m={};list.forEach(o=>{(m[o.date]=m[o.date]||[]).push(o)});return m}
+
+// ---------- page ----------
+function renderCalendar(){
+  const c=calState();const [s,e]=calRange();
+  const evs=calEvents(s,e);
+  const live=CAL_CATS.filter(x=>x.on());const hid=calHidden();
+  const body=c.view==='month'?calMonth(evs,s,e):c.view==='agenda'?calAgenda(evs,s,e):calTimeGrid(evs,c.view==='day'?[s]:Array.from({length:c.view==='week'?7:3},(_,i)=>addDays(s,i)));
+  const key=c.view+'|'+s;
+  if(window._calScrollKey!==key&&c.view!=='month'&&c.view!=='agenda'){window._calScrollKey=key;requestAnimationFrame(()=>{const sc=document.getElementById('cal-scroll');if(!sc)return;
+    const has=evs.filter(o=>o.start!=null).map(o=>o.start);const inToday=today()>=s&&today()<=e;
+    const now=new Date();const target=inToday?Math.max(0,now.getHours()*60+now.getMinutes()-90):has.length?Math.max(0,Math.min(...has)-60):7*60;
+    sc.scrollTop=target/60*CAL_H})}
+  return `<div class="page cal-page">
+    <div class="header-row header-mobile">
+      <div><div class="label" style="margin-bottom:6px;">Overview</div><h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Calendar</h1>
+        <div style="font-size:14px;color:var(--bone-dim);margin-top:8px;">Everything with a date, from every part of Atlas.</div></div>
+      <div style="display:flex;gap:8px;"><button class="btn btn-primary" onclick="calNew('${c.view==='month'||c.view==='agenda'?(c.date>=today()?c.date:today()):c.date}')">${icon('plus',14)} New</button></div>
+    </div>
+    <div class="card cal-card">
+      <div class="cal-bar">
+        <div class="cal-nav">
+          <button class="btn btn-sm" onclick="calGo(0)">Today</button>
+          <button class="btn btn-ghost btn-sm cal-arrow" onclick="calGo(-1)" aria-label="Previous"><span style="display:inline-flex;transform:rotate(180deg)">${icon('chevron',15)}</span></button>
+          <button class="btn btn-ghost btn-sm cal-arrow" onclick="calGo(1)" aria-label="Next">${icon('chevron',15)}</button>
+          <div class="serif cal-title">${calTitle()}</div>
+          <button class="btn btn-primary btn-sm cal-addbtn" onclick="calNew('${c.date>=today()||c.view==='day'?c.date:today()}')" aria-label="New">${icon('plus',15)}</button>
+        </div>
+        <div class="cal-seg" role="tablist">${calViews().map(([k,l])=>`<button type="button" class="${c.view===k?'on':''}" onclick="calSetView('${k}')">${l}</button>`).join('')}</div>
+      </div>
+      <div class="cal-filters">${live.map(x=>`<button type="button" class="cal-chip ${hid.includes(x.k)?'off':''}" onclick="calToggleCat('${x.k}')"><span style="background:${x.c}"></span>${x.l}</button>`).join('')}</div>
+      ${body}
+    </div>
+  </div>`;
+}
+
+// ---------- time grid (day / 3 days / week) ----------
+function calTimeGrid(evs,days){
+  const by=calByDate(evs);const t=today();const now=new Date();const nowMin=now.getHours()*60+now.getMinutes();
+  const head=days.map(d=>{const x=new Date(d+'T12:00:00');return `<div class="cal-dh ${d===t?'today':''}" onclick="calOpenDay('${d}')"><span>${x.toLocaleDateString('en-GB',{weekday:'short'})}</span><b>${x.getDate()}</b></div>`}).join('');
+  // all-day row: Day view lists everything; other views show a few per day and "+N more" opens the row up
+  const adAll=days.length===1||!!window._calAdAll;let anyMore=false;
+  const allday=days.map(d=>{const a=(by[d]||[]).filter(o=>o.start==null);const max=adAll?Infinity:(calSmall()?2:3);if(a.length>(calSmall()?2:3))anyMore=true;
+    return `<div class="cal-ad" ondblclick="calNew('${d}')">${a.slice(0,max).map(o=>calChip(o)).join('')}${a.length>max?`<button type="button" class="cal-more" onclick="event.stopPropagation();calAdToggle(true)">+${a.length-max} more</button>`:''}</div>`}).join('');
+  const adLabel=`All day${days.length>1&&adAll&&anyMore?`<button type="button" class="cal-more cal-less" onclick="calAdToggle(false)">Show less</button>`:''}`;
+  const hours=Array.from({length:24},(_,h)=>`<div class="cal-hr" style="top:${h*CAL_H}px">${h?String(h).padStart(2,'0')+':00':''}</div>`).join('');
+  const cols=days.map(d=>{
+    const timed=(by[d]||[]).filter(o=>o.start!=null).map(o=>({o,s:o.start,e:Math.max(o.end,o.start+15)})).sort((a,b)=>a.s-b.s||b.e-a.e);
+    const blocks=layoutBlocks(timed);
+    return `<div class="cal-col ${d===t?'today':''}" data-date="${d}" onclick="calSlot(event,'${d}')">
+      ${blocks.map(b=>{const o=b.o;const h=Math.max(20,(b.e-b.s)/60*CAL_H-2);const col=calColor(o);
+        return `<div class="cal-blk ${o.done?'done':''} ${h<38?'short':''}" style="top:${b.s/60*CAL_H+1}px;height:${h}px;left:calc(${b.lane/b.lanes*100}% + 2px);width:calc(${100/b.lanes}% - 4px);--c:${col}" onclick="event.stopPropagation();calOpen(event,'${o.id}')" ${o.drag&&!calSmall()?`onpointerdown="calDrag(event,'${o.drag.kind}','${o.drag.id}',${b.s},${b.e})"`:''} data-ev="${o.id}" title="${escAttr(o.title)}">
+          <div class="cal-bt">${escapeHtml(o.title)}</div><div class="cal-bs">${minToHm(b.s)}–${minToHm(b.e)}${o.sub&&h>=56?' · '+escapeHtml(o.sub):''}</div>
+          ${o.drag&&!calSmall()?'<div class="cal-rz" data-rz="1"></div>':''}</div>`}).join('')}
+      ${d===t?`<div class="cal-now" style="top:${nowMin/60*CAL_H}px"></div>`:''}
+    </div>`}).join('');
+  window.__calEv=Object.fromEntries(evs.map(o=>[o.id,o]));
+  return `<div class="cal-tg" style="--n:${days.length}">
+    <div class="cal-row cal-head"><div class="cal-gut"></div>${head}</div>
+    <div class="cal-row cal-adrow"><div class="cal-gut cal-adl">${adLabel}</div>${allday}</div>
+    <div class="cal-scroll" id="cal-scroll"><div class="cal-body" style="height:${24*CAL_H}px"><div class="cal-gut cal-hours">${hours}</div>${cols}</div></div>
+  </div>`;
+}
+function calChip(o){const col=calColor(o);
+  return `<button type="button" class="cal-ch ${o.done?'done':''} ${o.planned?'planned':''} ${o.overdue?'overdue':''}" style="--c:${col}" onclick="event.stopPropagation();calOpen(event,'${o.id}')" title="${escAttr(o.title+(o.sub?' · '+o.sub:''))}">${escapeHtml(o.title)}</button>`}
+function calAdToggle(v){window._calAdAll=v;render()}
+function calOpen(e,id){
+  if(window.__calDragged){window.__calDragged=false;return}
+  const o=(window.__calEv||{})[id];if(!o)return;
+  try{(new Function(o.act))()}catch(err){console.error(err)}
+}
+function calSlot(e,date){
+  if(e.target.closest('.cal-blk'))return;
+  const col=e.currentTarget;const y=e.clientY-col.getBoundingClientRect().top;
+  const m=Math.max(0,Math.min(23*60+45,Math.floor(y/CAL_H*60/30)*30));
+  calNew(date,minToHm(m));
+}
+
+// ---------- drag to move / resize (mouse and trackpad) ----------
+function calDrag(e,kind,id,s0,e0){
+  if(e.pointerType!=='mouse'||e.button!==0)return;
+  const blk=e.currentTarget;const resize=!!e.target.dataset.rz;
+  const col0=blk.parentElement;const top0=col0.getBoundingClientRect().top;
+  const grab=(e.clientY-top0)/CAL_H*60-s0;
+  let date=col0.dataset.date,s=s0,en=e0,moved=false;const x0=e.clientX,y0=e.clientY;
+  const snap=v=>Math.round(v/15)*15;
+  const mv=ev=>{
+    if(!moved&&Math.abs(ev.clientX-x0)+Math.abs(ev.clientY-y0)<5)return;
+    if(!moved){moved=true;blk.classList.add('dragging');document.body.classList.add('cal-dragging')}
+    if(resize){const y=(ev.clientY-blk.parentElement.getBoundingClientRect().top)/CAL_H*60;en=Math.max(s+15,Math.min(24*60,snap(y)));blk.style.height=((en-s)/60*CAL_H-2)+'px'}
+    else{
+      const under=document.elementsFromPoint(ev.clientX,ev.clientY).find(n=>n.classList&&n.classList.contains('cal-col'));
+      if(under&&under!==blk.parentElement){under.appendChild(blk);date=under.dataset.date;blk.style.left='2px';blk.style.width='calc(100% - 4px)'}
+      const col=blk.parentElement;const y=(ev.clientY-col.getBoundingClientRect().top)/CAL_H*60-grab;
+      const len=en-s;s=Math.max(0,Math.min(24*60-len,snap(y)));en=s+len;blk.style.top=(s/60*CAL_H+1)+'px';
+    }
+    const lab=blk.querySelector('.cal-bs');if(lab)lab.textContent=`${minToHm(s)}–${minToHm(en)}`;
+  };
+  const up=()=>{document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);document.body.classList.remove('cal-dragging');
+    if(!moved)return;window.__calDragged=true;setTimeout(()=>{window.__calDragged=false},50);
+    calMoveItem(kind,id,date,minToHm(s),en-s);
+  };
+  document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
+}
+function calMoveItem(kind,id,date,time,dur){
+  if(kind==='task'){const a=lget('tasks');const x=a.find(t=>t.id===id);if(!x)return;const before={...x};
+    Object.assign(x,{due:date,time,duration:dur});lset('tasks',a);
+    showToast(`Moved to ${fmtShortDate(date)} ${time}`,'Undo',()=>{const b=lget('tasks');const i=b.findIndex(t=>t.id===id);if(i>=0){b[i]=before;lset('tasks',b);render()}},6000)}
+  else{const a=store.get('calendar:notes',[]);const x=a.find(n=>n.id===id);if(!x)return;const before={...x};
+    Object.assign(x,{date,time,duration:dur});store.set('calendar:notes',a);
+    showToast(`Moved to ${fmtShortDate(date)} ${time}`,'Undo',()=>{const b=store.get('calendar:notes',[]);const i=b.findIndex(n=>n.id===id);if(i>=0){b[i]=before;store.set('calendar:notes',b);render()}},6000)}
+  render();
+}
+
+// ---------- month ----------
+function calMonth(evs,s,e){
+  const by=calByDate(evs);const c=calState();const m=c.date.slice(0,7);const t=today();
+  const n=Math.round((new Date(e+'T12:00:00')-new Date(s+'T12:00:00'))/864e5)+1;
+  const max=calSmall()?2:3;
+  window.__calEv=Object.fromEntries(evs.map(o=>[o.id,o]));
+  const names=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  return `<div class="cal-month">
+    ${names.map(x=>`<div class="cal-mh">${calSmall()?x[0]:x}</div>`).join('')}
+    ${Array.from({length:n},(_,i)=>{const d=addDays(s,i);const a=by[d]||[];
+      return `<div class="cal-mc ${d.slice(0,7)!==m?'out':''} ${d===t?'today':''}" onclick="calOpenDay('${d}')">
+        <div class="cal-md">${+d.slice(8)}</div>
+        ${a.slice(0,max).map(o=>calChip(o)).join('')}${a.length>max?`<div class="cal-more">+${a.length-max}</div>`:''}
+      </div>`}).join('')}
+  </div>`;
+}
+
+// ---------- agenda ----------
+function calAgenda(evs,s,e){
+  const by=calByDate(evs);const t=today();
+  window.__calEv=Object.fromEntries(evs.map(o=>[o.id,o]));
+  const days=Object.keys(by).sort();
+  if(!days.length)return `<div class="cal-empty">Nothing on between ${fmtShortDate(s)} and ${fmtShortDate(e)}.<br><button class="btn btn-sm" style="margin-top:12px" onclick="calNew('${s}')">${icon('plus',13)} Add something</button></div>`;
+  return `<div class="cal-agenda">${days.map(d=>{const x=new Date(d+'T12:00:00');
+    return `<div class="cal-ag-day ${d===t?'today':''}">
+      <div class="cal-ag-date" onclick="calOpenDay('${d}')"><b>${x.getDate()}</b><span>${x.toLocaleDateString('en-GB',{weekday:'short',month:'short'})}</span></div>
+      <div class="cal-ag-list">${by[d].map(o=>`<button type="button" class="cal-ag-item ${o.done?'done':''}" onclick="calOpen(event,'${o.id}')">
+        <span class="cal-ag-dot" style="background:${calColor(o)}"></span>
+        <span class="cal-ag-time ${o.start!=null?'':'ad'}">${o.start!=null?minToHm(o.start):'All day'}</span>
+        <span class="cal-ag-main"><span class="cal-ag-t">${escapeHtml(o.title)}</span>${o.sub?`<span class="cal-ag-s">${escapeHtml(o.sub)}</span>`:''}</span>
+        ${o.overdue?'<span class="cal-ag-flag">Overdue</span>':o.planned?'<span class="cal-ag-flag soft">Expected</span>':''}
+      </button>`).join('')}</div>
+    </div>`}).join('')}</div>`;
+}
+
+// ---------- add / edit ----------
+function calNew(date,time){
+  window._calNew={kind:window._calNew?.kind||'event',date,time:time||''};calNewForm();
+}
+function calNewForm(){
+  const n=window._calNew;const tasksOn=sectionOn('tasks');if(!tasksOn)n.kind='event';
+  showCustomModal(`<div class="serif" style="font-size:22px;margin-bottom:12px;">New ${n.kind==='task'?'task':'event'}</div>
+    ${tasksOn?`<div class="cal-seg" style="margin-bottom:14px;display:inline-flex">${[['event','Event'],['task','Task']].map(([k,l])=>`<button type="button" class="${n.kind===k?'on':''}" onclick="calNewKind('${k}')">${l}</button>`).join('')}</div>`:''}
+    <input class="field" id="cn-title" placeholder="${n.kind==='task'?'What needs doing?':'e.g. Dentist, client call, flight to London'}" onkeydown="if(event.key==='Enter')calNewSave()">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px;" class="cal-form-grid">
+      <div><div class="label" style="margin-bottom:5px;">Date</div><input class="field" id="cn-date" type="date" value="${n.date||today()}"></div>
+      <div><div class="label" style="margin-bottom:5px;">Start</div><input class="field" id="cn-time" type="time" value="${n.time||''}"></div>
+      <div><div class="label" style="margin-bottom:5px;">How long</div><select class="field" id="cn-dur">${durationOptions(n.kind==='task'?30:60)}</select></div>
+    </div>
+    ${n.kind==='task'?`<div style="margin-top:10px;"><div class="label" style="margin-bottom:5px;">For</div><select class="field" id="cn-area">${areaOptions('personal')}</select></div>`
+      :`<textarea class="field" id="cn-body" rows="2" style="margin-top:10px;" placeholder="Notes (optional)"></textarea>`}
+    <div style="font-size:12px;color:var(--bone-mute);margin-top:8px;">Leave the start time empty for an all-day ${n.kind}.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="calNewSave()">Save</button></div>`);
+  setTimeout(()=>document.getElementById('cn-title')?.focus(),60);
+}
+function calNewKind(k){const n=window._calNew;const v=id=>document.getElementById(id)?.value;n.title=v('cn-title');n.date=v('cn-date')||n.date;n.time=v('cn-time')||'';n.kind=k;calNewForm();const t=document.getElementById('cn-title');if(t&&n.title)t.value=n.title}
+function calNewSave(){
+  const n=window._calNew;const v=id=>document.getElementById(id)?.value||'';
+  const title=v('cn-title').trim();if(!title){document.getElementById('cn-title')?.focus();return}
+  const date=v('cn-date')||today(),time=v('cn-time')||null,dur=+v('cn-dur')||null;
+  if(n.kind==='task')lupsert('tasks',{id:uid(),title,due:date,time,duration:time?dur:(dur||null),area:v('cn-area')||'personal',priority:'normal',done:false,top:null,repeat:null,notes:'',createdAt:new Date().toISOString()});
+  else{const a=store.get('calendar:notes',[]);a.push({id:uid(),date,time,duration:time?dur:null,title,body:v('cn-body').trim(),createdAt:new Date().toISOString()});store.set('calendar:notes',a)}
+  closeModal();showToast(`Added: ${title}`,null,null,2200);render();
+}
+function calEditEvent(id){
+  const x=store.get('calendar:notes',[]).find(n=>n.id===id);if(!x)return;
+  showCustomModal(`<div class="serif" style="font-size:22px;margin-bottom:12px;">Edit event</div>
+    <input class="field" id="ce-title" value="${escAttr(x.title||'')}">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px;" class="cal-form-grid">
+      <div><div class="label" style="margin-bottom:5px;">Date</div><input class="field" id="ce-date" type="date" value="${(x.date||'').slice(0,10)}"></div>
+      <div><div class="label" style="margin-bottom:5px;">Start</div><input class="field" id="ce-time" type="time" value="${x.time||''}"></div>
+      <div><div class="label" style="margin-bottom:5px;">How long</div><select class="field" id="ce-dur">${durationOptions(x.duration||60)}</select></div>
+    </div>
+    <textarea class="field" id="ce-body" rows="3" style="margin-top:10px;" placeholder="Notes (optional)">${escapeHtml(x.body||'')}</textarea>
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:16px;"><button class="btn btn-danger" onclick="calDeleteEvent('${id}')">${icon('trash',13)} Delete</button>
+      <div style="display:flex;gap:8px;"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="calSaveEvent('${id}')">Save</button></div></div>`);
+}
+function calSaveEvent(id){
+  const a=store.get('calendar:notes',[]);const x=a.find(n=>n.id===id);if(!x)return;const v=k=>document.getElementById(k)?.value||'';
+  const title=v('ce-title').trim();if(!title)return;
+  Object.assign(x,{title,date:v('ce-date')||x.date,time:v('ce-time')||null,duration:v('ce-time')?(+v('ce-dur')||60):null,body:v('ce-body').trim()});
+  store.set('calendar:notes',a);closeModal();render();
+}
+function calDeleteEvent(id){
+  const a=store.get('calendar:notes',[]);const x=a.find(n=>n.id===id);if(!x)return;
+  store.set('calendar:notes',a.filter(n=>n.id!==id));closeModal();render();
+  showToast(`Deleted: ${x.title}`,'Undo',()=>{const b=store.get('calendar:notes',[]);b.push(x);store.set('calendar:notes',b);render()},8000);
+}
+
+// ---------- compact "next 7 days" for Command Centre ----------
+function calMiniAgenda(){
+  const s=today(),e=addDays(s,6);const evs=calEvents(s,e).filter(o=>!o.done);
+  window.__calEv=Object.assign(window.__calEv||{},Object.fromEntries(evs.map(o=>[o.id,o])));
+  const by=calByDate(evs);const days=Object.keys(by).sort();
+  return `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;">
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Next 7 days</div><div style="font-size:12px;color:var(--bone-mute);margin-top:2px;">${evs.length} thing${evs.length===1?'':'s'} on the calendar</div></div>
+      <button class="btn btn-sm" onclick="navigate('calendar')">${icon('calendar',13)} Open calendar</button></div>
+    ${days.length?`<div class="cal-agenda mini">${days.map(d=>{const x=new Date(d+'T12:00:00');return `<div class="cal-ag-day ${d===s?'today':''}"><div class="cal-ag-date" onclick="calOpenDayNav('${d}')"><b>${x.getDate()}</b><span>${x.toLocaleDateString('en-GB',{weekday:'short'})}</span></div>
+      <div class="cal-ag-list">${by[d].slice(0,4).map(o=>`<button type="button" class="cal-ag-item" onclick="calOpen(event,'${o.id}')"><span class="cal-ag-dot" style="background:${calColor(o)}"></span><span class="cal-ag-time ${o.start!=null?'':'ad'}">${o.start!=null?minToHm(o.start):'All day'}</span><span class="cal-ag-main"><span class="cal-ag-t">${escapeHtml(o.title)}</span></span></button>`).join('')}${by[d].length>4?`<button type="button" class="cal-more" onclick="calOpenDayNav('${d}')">+${by[d].length-4} more</button>`:''}</div></div>`}).join('')}</div>`
+      :`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;text-align:center;">Nothing in the next 7 days.</div>`}`;
+}
+function calOpenDayNav(d){const c=calState();c.date=d;c.view='day';window._calScrollKey=null;navigate('calendar')}
+
+// ---------- search: life items and calendar events are searchable too ----------
+function __extraSearchCorpus(corpus){
+  const P={scope:'Personal',scopeColor:'#7d86b0'};
+  const push=(o)=>corpus.push({...P,...o});
+  try{
+    if(sectionOn('tasks'))lget('tasks').forEach(x=>push({type:'Task',scope:areaName(x.area),text:`${x.title} ${x.notes||''}`,primary:x.title,secondary:[x.done?'Done':'',x.due?fmtShortDate(x.due):'No date',x.time||''].filter(Boolean).join(' · '),action:()=>{navigate('tasks');setTimeout(()=>openTaskModal(x.id),120)}}));
+    if(sectionOn('goals'))lget('goals').forEach(g=>push({type:'Goal',text:`${g.title} ${g.notes||g.why||''}`,primary:g.title,secondary:g.target?'Target '+fmtShortDate(g.target):'',action:()=>{navigate('goals');setTimeout(()=>openGoalModal(g.id),120)}}));
+    if(sectionOn('people'))lget('people').forEach(x=>push({type:'Person',text:`${x.name} ${x.relation||''} ${x.notes||''}`,primary:x.name,secondary:x.relation||'',action:()=>{navigate('people');setTimeout(()=>openPersonModal(x.id),120)}}));
+    if(sectionOn('renewals'))lget('renewals').forEach(r=>push({type:'Renewal',text:`${r.name} ${r.type||''} ${r.notes||''}`,primary:r.name,secondary:r.expires?'Expires '+fmtShortDate(r.expires):'',action:()=>{navigate('renewals');setTimeout(()=>openRenewalModal(r.id),120)}}));
+    store.get('calendar:notes',[]).forEach(n=>push({type:'Event',text:`${n.title} ${n.body||''}`,primary:n.title,secondary:[n.date?fmtShortDate(n.date):'',n.time||''].filter(Boolean).join(' · '),action:()=>{const c=calState();c.date=(n.date||today()).slice(0,10);c.view='day';window._calScrollKey=null;navigate('calendar');setTimeout(()=>calEditEvent(n.id),120)}}));
+    if(sectionOn('checkin'))lget('checkins').filter(c=>c.note).forEach(c=>push({type:'Journal',text:c.note,primary:c.note.split('\n')[0].slice(0,80),secondary:fmtShortDate(c.date),action:()=>navigate('checkin')}));
+  }catch(e){console.error('search corpus',e)}
+}
 
 // ======================================================================
 // ANALYTICS — customisable metric library (add, remove, reorder per business)
@@ -9058,6 +9762,109 @@ function renderAnalytics(){
     ${!layout.length?emptyBox('No metrics on this page yet.',`<button class="btn btn-primary" onclick="window._anaEdit=true;render()">${icon('plus',14)} Add metrics</button>`):''}
   </div>`;
 }
+
+// ============================================================
+// PAINTING — update the page in place instead of rebuilding it.
+// Rebuilding everything on each click made the page jump back to the top,
+// lost hover/focus, re-ran transitions and briefly reflowed (the "flicker").
+// ============================================================
+function __morphAttrs(a,b){
+  const aa=a.attributes,ba=b.attributes;
+  for(let i=aa.length-1;i>=0;i--){const n=aa[i];if(!b.hasAttributeNS(n.namespaceURI,n.localName))a.removeAttributeNS(n.namespaceURI,n.localName)}
+  for(let i=0;i<ba.length;i++){const n=ba[i];if(a.getAttributeNS(n.namespaceURI,n.localName)!==n.value)a.setAttributeNS(n.namespaceURI,n.name,n.value)}
+}
+function __morphForm(a,b){
+  const t=a.tagName,focused=a===document.activeElement;
+  if(t==='INPUT'){
+    const ty=(a.type||'').toLowerCase();
+    if(ty==='checkbox'||ty==='radio')a.checked=b.hasAttribute('checked');
+    else if(!focused&&ty!=='file'){const v=b.getAttribute('value')||'';if(a.value!==v)a.value=v}
+  }else if(t==='TEXTAREA'&&!focused){const v=b.textContent;if(a.value!==v)a.value=v}
+}
+function __sameNode(a,b){
+  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName)return false;
+  if(a.nodeType===1){const ai=a.id,bi=b.getAttribute('id');if((ai||bi)&&ai!==(bi||''))return false}
+  return true;
+}
+let __skipMain=false;
+const __keep=n=>n&&n.nodeType===1&&n.hasAttribute('data-keep');
+function __morph(a,b){
+  if(__skipMain&&a.nodeType===1&&a.classList.contains('main')){__morphAttrs(a,b);return}
+  if(a.nodeType===3||a.nodeType===8){if(a.nodeValue!==b.nodeValue)a.nodeValue=b.nodeValue;return}
+  __morphAttrs(a,b);
+  if(a.tagName!=='TEXTAREA')__morphKids(a,b);
+  __morphForm(a,b);
+  if(a.tagName==='SELECT'){const o=[...b.options].find(x=>x.hasAttribute('selected'));const v=o?o.value:(a.options[0]&&a.options[0].value);if(v!==undefined&&a.value!==v&&a!==document.activeElement)a.value=v}
+}
+function __morphKids(a,b){
+  const byId=new Map();for(const c of a.children)if(c.id)byId.set(c.id,c);
+  let cur=a.firstChild;
+  for(const nb of [...b.childNodes]){
+    while(__keep(cur))cur=cur.nextSibling;
+    const id=nb.nodeType===1&&nb.getAttribute('id');
+    let match=null;
+    if(id&&byId.has(id))match=byId.get(id);
+    else if(cur&&__sameNode(cur,nb))match=cur;
+    if(match){
+      if(match!==cur)a.insertBefore(match,cur);
+      __morph(match,nb);cur=match.nextSibling;
+    }else a.insertBefore(nb,cur);
+  }
+  while(cur){const n=cur.nextSibling;if(!__keep(cur))a.removeChild(cur);cur=n}
+}
+// Paint the whole app. Same page: patch in place. New page: fresh content (so entry animations play), sidebar patched.
+let __paintKey=null;
+function paintApp(html){
+  const root=document.getElementById('app');
+  const key=state.view+'|'+state.profileId;
+  const tpl=document.createElement('template');tpl.innerHTML=html;
+  if(!root.firstChild){root.appendChild(tpl.content);__paintKey=key;return}
+  const changed=key!==__paintKey;__paintKey=key;
+  let fresh=null;
+  if(changed){const nm=tpl.content.querySelector('.main');if(nm){fresh=[...nm.childNodes];nm.replaceChildren()}__skipMain=true}
+  try{__morphKids(root,tpl.content)}catch(e){console.error('paint',e);root.replaceChildren(tpl.content);fresh=null}
+  finally{__skipMain=false}
+  if(fresh){const om=root.querySelector('.main');if(om){[...om.childNodes].forEach(n=>{if(!__keep(n))n.remove()});om.append(...fresh)}}
+}
+
+// Re-opening a window to refresh it (e.g. ticking a box inside it) swaps the content without
+// replaying the open animation, and keeps the scroll position if it's the same window.
+const __modalSig=m=>(m.textContent||'').replace(/\s+/g,' ').trim().slice(0,32);
+function __modalPrev(){const m=document.querySelector('.modal-backdrop .modal');return m?{sig:__modalSig(m),top:m.scrollTop}:null}
+function __modalRestore(ov,pv){const m=ov.querySelector('.modal');if(pv&&m&&__modalSig(m)===pv.sig)m.scrollTop=pv.top}
+
+// ---------- Settings: group the cards in a logical order ----------
+(function(){
+  if(typeof renderSettings!=='function')return;
+  const orig=renderSettings;
+  const GROUPS=[
+    ['Personalise',['You','Appearance','Sections','Dashboard layout']],
+    ['Money',['Reporting currency','Fiscal year']],
+    ['Reminders & security',['Reminders','Passcode','Privacy']],
+    ['Phone',['Atlas on your phone','This phone','Phone']],
+    ['Your data',['Your data','Backup','Profiles','Storage']]
+  ];
+  renderSettings=function(){
+    const html=orig();
+    try{
+      const t=document.createElement('template');t.innerHTML=html;
+      const page=t.content.querySelector('.page');if(!page)return html;
+      const kids=[...page.children];const head=kids.shift();
+      const title=c=>((c.querySelector('.serif')||c).textContent||'').replace(/\s+/g,' ').trim();
+      const used=new Set();const out=[head];
+      for(const [g,names] of GROUPS){
+        const cards=[];
+        for(const n of names)kids.forEach(c=>{if(!used.has(c)&&(title(c)===n||title(c).startsWith(n+' '))){cards.push(c);used.add(c)}});
+        if(!cards.length)continue;
+        const lab=document.createElement('div');lab.className='label settings-group';lab.textContent=g;
+        out.push(lab,...cards);
+      }
+      kids.forEach(c=>{if(!used.has(c))out.push(c)});
+      page.replaceChildren(...out);
+      return t.innerHTML;
+    }catch(e){return html}
+  };
+})();
 
 // ============================================================
 // ATLAS LINK — phone ↔ computer, straight to each other.
@@ -9330,7 +10137,7 @@ async function revokePhone(id){if(!confirm('Disconnect this phone? It keeps its 
 async function renamePhone(id){const d=(__syncStatus.devices||[]).find(x=>x.id===id);showModal('Rename phone',`<input class="field" id="ph-name" value="${escAttr(d?d.name:'')}">`,()=>{DSYNC.rename(id,document.getElementById('ph-name').value.trim()||'Phone').then(s=>{__syncStatus=s;loadSyncStatus()});return true},'Save')}
 async function openPairPhoneWifi(){
   const p=await DSYNC.pairCode();
-  showModal('Connect a phone',`<div style="display:grid;grid-template-columns:220px 1fr;gap:22px;align-items:start;" class="grid-mobile-1">
+  showModal('Connect a phone',`<div style="display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;align-items:start;" class="grid-mobile-1">
     <div style="background:#fff;border-radius:14px;padding:8px;">${p.svg}</div>
     <div style="font-size:13.5px;line-height:1.6;">
       <div style="padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--ink-3);margin-bottom:14px;"><div class="label">Pairing code</div><div class="mono" style="font-size:30px;letter-spacing:.14em;margin-top:4px;color:var(--ember);">${p.code.slice(0,3)} ${p.code.slice(3)}</div><div style="font-size:12px;color:var(--bone-mute);margin-top:4px;">Already set up Atlas on your phone? Open it from your home screen and type this code.</div></div>
@@ -9373,7 +10180,8 @@ function linkServe(d,op,body){
 }
 async function openPairPhone(){
   if(!DLINK)return openPairPhoneWifi();
-  if(!__lsig)await linkRefresh();
+  if(!__lsig){if(!(await DLINK.config()).enabled){__syncStatus=await DSYNC.setEnabled(true);loadSyncStatus()}await linkRefresh()}
+  if(!__lsig)return showToast('Phone sync couldn’t start. Try again in a moment.',null,null,3500);
   const p=await DLINK.pairCode();
   if(__lPairOff)__lPairOff();
   __lPairOff=await AtlasLink.listen(__lsig,p.code,hello=>{
@@ -9393,7 +10201,7 @@ async function openPairPhone(){
   });
   setTimeout(()=>{if(__lPairOff){__lPairOff();__lPairOff=null}},Math.max(0,p.expires-Date.now()));
   const short=p.phoneUrl.replace(/^https?:\/\//,'').replace(/\/$/,'');
-  showModal('Connect a phone',`<div style="display:grid;grid-template-columns:220px 1fr;gap:22px;align-items:start;" class="grid-mobile-1">
+  showModal('Connect a phone',`<div style="display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;align-items:start;" class="grid-mobile-1">
     <div style="background:#fff;border-radius:14px;padding:8px;">${p.svg}</div>
     <div style="font-size:13.5px;line-height:1.6;">
       <ol style="margin:0 0 14px;padding-left:18px;">
@@ -9401,7 +10209,7 @@ async function openPairPhone(){
         <li><b>iPhone:</b> tap <b>Share</b>, then <b>Add to Home Screen</b>, then open Atlas from your home screen.<br><b>Android:</b> tap <b>Install</b> (or ⋮ → <b>Add to Home screen</b>).</li>
         <li>Atlas connects to this ${MACHINE} and copies your data across.</li>
       </ol>
-      <div style="padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--ink-3);"><div class="label">Can’t scan? Open <span class="mono" style="text-transform:none;color:var(--bone);user-select:all;">${escapeHtml(short)}</span> on your phone and type</div><div class="mono" id="pair-code-text" style="font-size:20px;letter-spacing:.04em;white-space:nowrap;margin-top:6px;color:var(--ember);user-select:all;">${AtlasLink.fmtCode(p.code)}</div></div>
+      <div style="padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;background:var(--ink-3);"><div class="label">Can’t scan? Open <span class="mono" style="text-transform:none;color:var(--bone);user-select:all;">${escapeHtml(short)}</span> on your phone and type</div><div class="mono" id="pair-code-text" style="font-size:18px;letter-spacing:.02em;white-space:nowrap;margin-top:6px;color:var(--ember);user-select:all;">${AtlasLink.fmtCode(p.code)}</div></div>
       <div style="margin-top:12px;font-size:12px;color:var(--bone-mute);">Keep this window open until your phone says it’s connected. The code works once and expires in 30 minutes. Both devices need an internet connection.</div>
       <div style="margin-top:10px;font-size:12px;color:var(--bone-mute);">No internet where you are? <a href="#" onclick="closeModal();setTimeout(openPairPhoneWifi,50);return false;" style="color:var(--ember);">Connect over Wi-Fi only</a> (older method, needs a security certificate on the phone).</div>
     </div></div>`,()=>true,'Done');
@@ -9415,6 +10223,32 @@ const PSTATE=PHONE?PHONE.state:null;
 let __pSyncing=false,__pLastTry=0,__pFail=0,__pStatus='idle',__pErr='',__pPending=false;
 function phoneDirtyCount(){return PSTATE?Object.keys(PSTATE.dirty||{}).length:0}
 function phoneBusy(){const a=document.activeElement;return !!document.querySelector('.modal-backdrop,.search-overlay')||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))}
+// ---------- tablet: iPads and big Android tablets get the desktop-style layout ----------
+// (sidebar, side-by-side cards, real tables) with touch-sized controls. Narrow windows
+// (iPad Split View / Slide Over) fall back to the phone layout and switch back live.
+var TABLET=false;
+const TABLET_DEVICE=!!PHONE&&(/iPad/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)||Math.min(screen.width,screen.height)>=600);
+function tabletCheck(){
+  const t=TABLET_DEVICE&&innerWidth>=700,c=document.documentElement.classList;
+  const changed=t!==TABLET||!c.contains(t?'os-tablet':'os-phone');
+  TABLET=t;c.toggle('os-tablet',t);c.toggle('os-phone',!t);
+  return changed;
+}
+if(PHONE){
+  tabletCheck();
+  let __tt=null;
+  window.addEventListener('resize',()=>{clearTimeout(__tt);__tt=setTimeout(()=>{if(!tabletCheck())return;
+    if(TABLET){closePhoneMenu();document.getElementById('phone-tabs')?.remove()}
+    state.sidebarOpen=false;render()},120)});
+}
+// iPhone: tapping a button in a pop-up while the keyboard is open used to close the keyboard first,
+// the sheet slid down and the tap landed on nothing (the "Save does nothing" bug). Keep focus where it
+// is until the button's click has run, and keep sheets inside the area above the keyboard.
+if(PHONE){
+  document.addEventListener('mousedown',e=>{const b=e.target.closest&&e.target.closest('.modal button,.modal .btn');const a=document.activeElement;if(b&&a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.type!=='date'&&a.type!=='time')e.preventDefault()},true);
+  const vv=window.visualViewport;
+  if(vv){const fit=()=>{const r=document.documentElement.style;r.setProperty('--vvh',Math.round(vv.height)+'px');r.setProperty('--vvt',Math.round(vv.offsetTop)+'px')};vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit);fit()}
+}
 function phoneRefresh(){if(phoneBusy()){__pPending=true;return}__pPending=false;render()}
 // ---------- finding the Mac on whatever network we're both on ----------
 // The phone remembers every address the Mac has reported, plus its network name, and tries them
@@ -9515,7 +10349,7 @@ async function phoneSync(manual){
 function phonePill(){
   if(!PHONE)return;
   let p=document.getElementById('phone-pill');
-  if(!p){p=document.createElement('button');p.id='phone-pill';p.type='button';p.onclick=()=>phoneSync(true)}
+  if(!p){p=document.createElement('button');p.id='phone-pill';p.type='button';p.setAttribute('data-keep','');p.onclick=()=>phoneSync(true)}
   const host=document.querySelector('.main');if(host&&p.parentElement!==host)host.prepend(p);else if(!host&&!p.parentElement)document.body.appendChild(p);
   const n=phoneDirtyCount();
   const t=PSTATE.lastSync?new Date(PSTATE.lastSync).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
@@ -9540,6 +10374,7 @@ if(PHONE){
 // ---------- phone chrome: bottom tabs ----------
 const PHONE_TABS=[['today','Today','sun'],['tasks','Tasks','checkSquare'],['__add','Add','plus'],['cashflow','Money','activity'],['__more','More','menu']];
 function phoneTabs(){
+  if(TABLET){document.getElementById('phone-tabs')?.remove();return}
   let bar=document.getElementById('phone-tabs');
   if(!bar){bar=document.createElement('nav');bar.id='phone-tabs';document.body.appendChild(bar)}
   bar.innerHTML=PHONE_TABS.map(([v,l,ic])=>{
@@ -9588,7 +10423,7 @@ function phoneMenuHtml(){
   return `<div class="pm-head">${atlasMark(38)}<div style="flex:1;min-width:0;"><div class="serif" style="font-size:20px;font-weight:600;">Atlas</div><div style="font-size:12px;color:var(--bone-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${userName()?escapeHtml(userName())+' · ':''}synced with ${escapeHtml(PSTATE.mac||'your Mac')}</div></div><button type="button" class="pm-x" onclick="closePhoneMenu()" aria-label="Close">${icon('x',18)}</button></div>
     <button type="button" class="pm-search" onclick="closePhoneMenu();openGlobalSearch()">${icon('search',16)}<span>Search everything</span></button>
     ${inProfile?grp(`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${activeProfile.color};margin-right:6px;"></span>${escapeHtml(activeProfile.name)}`,[pv('dashboard','Dashboard','dashboard'),mods.includes('contacts')&&pv('contacts','Contacts','users'),mods.includes('inventory')&&pv('inventory','Inventory','package'),mods.includes('analytics')&&pv('analytics','Analytics','chart'),pv('transactions','Ledger','dollar'),pv('balance','Balance sheet','wallet')]):''}
-    ${grp('Overview',[nav('today','Today','sun'),nav('command','Command Centre','dashboard'),nav('profiles','Businesses','building')])}
+    ${grp('Overview',[nav('today','Today','sun'),nav('calendar','Calendar','calendar'),nav('command','Command Centre','dashboard'),nav('profiles','Businesses','building')])}
     ${grp('Life',[S.tasks&&nav('tasks','Tasks','checkSquare'),S.goals&&nav('goals','Goals','flag'),S.people&&nav('people','People','users'),S.renewals&&nav('renewals','Renewals','passport'),S.checkin&&nav('checkin','Check-in','smile')])}
     ${grp('Money',[S.money&&nav('cashflow','Cash flow','flow'),S.money&&nav('bills','Bills','receipt'),S.money&&nav('personalBalance','Net worth','wallet'),tile('Move money','transfer','openMoveModal()')])}
     ${grp('Health & habits',[S.routine&&nav('routine','Habits','calendar'),S.gym&&nav('daily','Gym log','dumbbell'),S.running&&nav('running','Running','run')])}
@@ -9605,7 +10440,7 @@ function closePhoneMenu(){const m=document.getElementById('phone-menu');if(m)m.c
 
 // ---------- phone: tables become tidy list rows (no sideways scrolling) ----------
 function phoneTables(){
-  if(!PHONE)return;
+  if(!PHONE||TABLET)return;
   document.querySelectorAll('.page table:not([data-m])').forEach(t=>{
     t.dataset.m='1';t.classList.add('m-table');
     const heads=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
@@ -9645,6 +10480,7 @@ function atlasLogoFull(width){
 // ============ INIT ============
 applyTheme();
 processRecurring();
+if(typeof migrateCashV1==='function')migrateCashV1();
 autoSnapshotIfNeeded();
 setupKeyboardShortcuts();
 setupPrivacyBlur();
