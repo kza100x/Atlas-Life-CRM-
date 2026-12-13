@@ -566,3 +566,73 @@ html.os-phone .cal-page .header-row>div:last-child,html.os-phone .cal-page .head
 html.os-phone .cal-addbtn{display:inline-flex !important;width:36px;min-height:34px !important;padding:0 !important;justify-content:center;margin-left:8px;flex-shrink:0}
 html.os-phone .cal-title{font-size:16px}
 .cal-less{display:block;margin:6px 0 0 auto;padding:0;font-size:10px;text-align:right;white-space:normal;line-height:1.2}
+
+/* ---------- navigation: sections + page tabs ---------- */
+.nav-search{width:100%;background:var(--ink-3)!important;border:1px solid var(--line)!important;color:var(--bone-mute);margin-bottom:14px;font:inherit;font-size:13.5px;text-align:left}
+.nav-search kbd{background:transparent;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--bone-mute)}
+.nav-secs{display:flex;flex-direction:column;gap:2px}
+.nav-item.parent{color:var(--bone)}
+.nav-item.parent svg{color:var(--ember)}
+.nav-sub{display:flex;flex-direction:column;gap:1px;margin:2px 0 4px 18px;padding-left:10px;border-left:1px solid var(--line)}
+.nav-biz{padding:7px 10px;font-size:13px}
+.nav-biz .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.nav-biz .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-sub .nav-item.active::before{left:-25px}
+.nav-foot{padding:10px 4px 0 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--bone-mute)}
+.save-status{display:inline-flex;align-items:center;gap:7px;background:none;border:0;padding:4px 6px;margin-left:-6px;border-radius:7px;color:var(--bone-mute);font:inherit;cursor:pointer;white-space:nowrap}
+.save-status:hover{background:var(--ink-3);color:var(--bone-dim)}
+.save-status .dot{width:7px;height:7px;border-radius:50%;background:var(--jade);box-shadow:0 0 8px var(--jade)}
+.save-status.saving .dot{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+.save-status.error{color:var(--rust)}
+.save-status.error .dot{background:var(--rust);box-shadow:0 0 8px var(--rust)}
+.sec-tabs{display:flex;align-items:center;gap:4px;margin:-14px 0 26px;padding-bottom:0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
+.sec-tabs::-webkit-scrollbar{display:none}
+.sec-tab{position:relative;flex-shrink:0;background:none;border:0;padding:10px 14px 12px;font:500 13.5px/1 Inter,sans-serif;color:var(--bone-mute);cursor:pointer;white-space:nowrap;scroll-snap-align:center;border-radius:8px 8px 0 0}
+.sec-tab:hover{color:var(--bone)}
+.sec-tab.on{color:var(--bone)}
+.sec-tab.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--ember);box-shadow:0 0 10px var(--ember)}
+.sec-back{display:flex;align-items:center;gap:4px;padding-left:6px}
+.sec-back svg{transform:rotate(180deg)}
+.sec-biz{display:flex;align-items:center;gap:8px;flex-shrink:0;padding:10px 12px 12px 10px;margin-right:4px;font:600 13.5px/1 Inter,sans-serif;color:var(--bone);border-left:1px solid var(--line)}
+.sec-biz .dot{width:8px;height:8px;border-radius:50%}
+
+/* ---------- Command Centre: net worth donut ---------- */
+.worth-stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 0}
+.worth-stage svg{width:100%;max-width:250px;height:auto;overflow:visible}
+.worth-arc{cursor:pointer;transition:stroke-width 120ms,opacity 120ms}
+.worth-arc:hover{stroke-width:28}
+.worth-legend .row{grid-template-columns:14px minmax(0,1fr) 92px 78px 104px;gap:12px}
+.worth-legend .row.head{cursor:default;color:var(--bone-mute);font-size:12px;padding-top:0;padding-bottom:4px}
+.worth-legend .row.head:hover{background:none}
+.orbit-hero{grid-template-columns:minmax(0,1.5fr) minmax(220px,1fr)}
+@media (max-width:1000px){.orbit-hero{grid-template-columns:1fr}}
+
+/* ---------- phone: top actions ---------- */
+#phone-top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;z-index:61;display:flex;align-items:center;gap:8px}
+#phone-top #phone-pill{position:static !important;white-space:nowrap}
+.pt-btn{width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--line);background:rgba(10,16,44,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--bone-dim);cursor:pointer}
+.pt-btn.on{color:var(--ember);border-color:var(--ember)}
+body.theme-light .pt-btn{background:rgba(255,255,255,.88)}
+.os-phone .sec-tabs{margin:-6px -16px 18px;padding:0 10px}
+.os-phone .sec-tab{padding:12px 13px 13px;font-size:14px}
+.os-phone .worth-legend .row{grid-template-columns:12px minmax(0,1fr) 96px;gap:10px}
+.os-phone .worth-legend .row>span:nth-child(4),.os-phone .worth-legend .row>span:nth-child(5){display:none}
+#phone-top #phone-pill{height:36px;padding:0 12px}
+html.os-tablet .pt-btn{display:none}
+
+/* ---------- help ---------- */
+.sec-help{margin-left:auto;flex-shrink:0;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--ink-3);color:var(--bone-dim);font:600 13px/1 Inter,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.sec-help:hover{color:var(--bone);border-color:var(--ember)}
+.sec-tabs.only-help{border-bottom:0;justify-content:flex-end;margin-bottom:-28px;position:relative;z-index:2}
+.pt-help{font:600 15px/1 Inter,sans-serif}
+.os-phone .sec-help{display:none}
+.help-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:1.55;color:var(--bone-dim)}
+.help-list li::marker{color:var(--ember)}
+.help-item{border:1px solid var(--line);border-radius:10px;background:var(--ink-3);margin-bottom:6px}
+.help-item summary{cursor:pointer;padding:11px 14px;font-size:14px;color:var(--bone);list-style:none;display:flex;justify-content:space-between;align-items:center}
+.help-item summary::-webkit-details-marker{display:none}
+.help-item summary::after{content:'+';color:var(--bone-mute);font-size:16px}
+.help-item[open] summary::after{content:'–'}
+.help-item .help-list{padding:0 16px 14px 32px;font-size:13.5px}
+.upd-badge{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--ember);color:#04121a}
+.upd-notes{white-space:pre-wrap;font-size:13px;line-height:1.6;color:var(--bone-dim);background:var(--ink-3);border:1px solid var(--line);border-radius:12px;padding:12px 14px;max-height:220px;overflow:auto}

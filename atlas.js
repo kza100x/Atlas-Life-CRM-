@@ -127,19 +127,23 @@ const store={
   }
 };
 
-function setSavePill(state,err){
-  let pill=document.getElementById('save-pill');
-  if(!pill){
-    if(!DESKTOP)return;
-    pill=document.createElement('div');pill.id='save-pill';
-    pill.title='Your data folder — click to open';
-    pill.addEventListener('click',()=>DESKTOP.openFolder());
-    document.body.appendChild(pill);
-  }
-  pill.className=state==='saving'?'saving':state==='error'?'error':'';
+let __saveState='',__saveErr='';
+function saveStatusHtml(){
+  if(!DESKTOP)return '';
   const t=__lastSaved?__lastSaved.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
-  const label=state==='saving'?'Saving…':state==='error'?('Not saved — '+(err||'disk error')):(t?`Saved to disk · ${t}`:'Saved to disk');
-  pill.innerHTML=`<span class="dot"></span><span>${escapeHtml(label)}</span>`;
+  const cls=__saveState==='saving'?'saving':__saveState==='error'?'error':'';
+  const label=__saveState==='saving'?'Saving…':__saveState==='error'?('Not saved — '+(__saveErr||'disk error')):(t?`Saved · ${t}`:'Saved');
+  return `<button type="button" class="save-status ${cls}" onclick="DESKTOP.openFolder()" title="Saved to your Atlas data folder. Click to open it."><span class="dot"></span><span>${escapeHtml(label)}</span></button>`;
+}
+function setSavePill(state,err){
+  __saveState=state;__saveErr=err||'';
+  const slot=document.getElementById('save-slot');if(slot)slot.innerHTML=saveStatusHtml();
+  // a failed save must be seen even when the sidebar is hidden
+  let pill=document.getElementById('save-pill');
+  if(state==='error'&&DESKTOP){
+    if(!pill){pill=document.createElement('div');pill.id='save-pill';pill.addEventListener('click',()=>DESKTOP.openFolder());document.body.appendChild(pill)}
+    pill.className='error';pill.innerHTML=`<span class="dot"></span><span>${escapeHtml('Not saved — '+(err||'disk error'))}</span>`;
+  }else if(pill)pill.remove();
 }
 
 
@@ -299,21 +303,9 @@ const CURRENCIES=[
   {symbol:'€',code:'EUR',label:'€ EUR'},
   {symbol:'฿',code:'THB',label:'฿ THB'}
 ];
-function getFx(){
-  return store.get('settings:fx',{reporting:'£',rates:{'£':1,'$':1.27,'€':1.17,'฿':44}});
-}
 function saveFx(fx){store.set('settings:fx',fx)}
 // Convert amount in `fromCur` to reporting currency.
 // rates are stored as: 1 GBP = N foreign units. So GBP→THB multiplies, THB→GBP divides.
-function toReporting(amount,fromCur){
-  if(!amount)return 0;
-  const fx=getFx();
-  if(fromCur===fx.reporting)return amount;
-  const rateFrom=fx.rates[fromCur]||1;        // foreign per 1 GBP
-  const rateTo=fx.rates[fx.reporting]||1;     // reporting per 1 GBP
-  // Convert via GBP as pivot: amount_GBP = amount / rateFrom; amount_reporting = amount_GBP * rateTo
-  return (amount/rateFrom)*rateTo;
-}
 function fmtReporting(amount){
   const fx=getFx();
   const r=Math.round(amount);
@@ -374,22 +366,6 @@ function inFiscalYear(dateStr,fy){
 const state={view:'today',profileId:null,sidebarOpen:false};
 
 // ============ ROUTING ============
-function navigate(view,profileId=null){
-  state.view=view;
-  if(profileId)state.profileId=profileId;
-  if(['command','profiles','daily','running','routine','bills','personalBalance','settings'].includes(view))state.profileId=null;
-  // Guard: if we're navigating to a per-profile module-gated view but the module is disabled, fall back to dashboard
-  if(state.profileId&&['contacts','analytics','inventory'].includes(view)){
-    const meta=store.get(`profile:${state.profileId}:meta`);
-    if(meta){
-      const modules=getProfileModules(meta);
-      if(!modules.includes(view))state.view='dashboard';
-    }
-  }
-  state.sidebarOpen=false;
-  render();
-  window.scrollTo(0,0);
-}
 let __lastView=null;
 function render(){
   const __vk=state.view+'|'+state.profileId;document.body.classList.toggle('no-anim',__lastView===__vk);__lastView=__vk;
@@ -415,93 +391,8 @@ function toggleSidebar(){
 }
 
 // ============ SIDEBAR ============
-function renderSidebar(){
-  const profiles=store.get('profiles:list',[]);
-  const activeProfile=state.profileId?store.get(`profile:${state.profileId}:meta`):null;
-  const inProfile=!!activeProfile&&!['command','profiles','daily','running','bills','personalBalance','settings'].includes(state.view);
-
-  const navBtn=(view,label,iconName)=>{
-    const a=state.view===view;
-    return `<div class="nav-item ${a?'active':''}" onclick="navigate('${view}')">${icon(iconName,15)}<span>${label}</span><span class="indicator" ${a?'style="background:var(--ember)"':''}></span></div>`;
-  };
-  const profBtn=(view,label,iconName)=>{
-    const a=state.view===view;
-    return `<div class="nav-item ${a?'active':''}" onclick="navigate('${view}','${state.profileId}')">${icon(iconName,15)}<span>${label}</span><span class="indicator" ${a?'style="background:var(--ember)"':''}></span></div>`;
-  };
-
-  return `
-    <div style="padding:0 8px 14px 8px;display:flex;align-items:center;gap:10px;">
-      <div style="width:30px;height:30px;border-radius:7px;background:var(--ink);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;">${icon('globe',17,'var(--ember)')}</div>
-      <div>
-        <div class="serif" style="font-size:17px;font-weight:600;line-height:1;letter-spacing:-0.01em;">Atlas</div>
-        <div class="mono" style="font-size:9.5px;color:var(--bone-mute);margin-top:2px;letter-spacing:0.08em;">CRM · v1</div>
-      </div>
-    </div>
-
-    <button class="nav-item" onclick="openGlobalSearch()" style="margin:0 0 14px 0;background:var(--ink-3);border:1px solid var(--line);width:calc(100% - 0px);justify-content:flex-start;color:var(--bone-mute);">
-      ${icon('search',14)}
-      <span style="flex:1;text-align:left;">Search…</span>
-      <kbd style="background:var(--ink-2);border:1px solid var(--line);border-radius:3px;padding:1px 5px;font-family:'JetBrains Mono',monospace;font-size:9.5px;color:var(--bone-mute);">⌘K</kbd>
-    </button>
-
-    <div class="label" style="padding:0 8px;margin-bottom:8px;">Overview</div>
-    ${navBtn('command','Command Centre','dashboard')}
-
-    <div class="label" style="padding:0 8px;margin:20px 0 8px;">Workspace</div>
-    ${navBtn('profiles','Profiles','building')}
-
-    <div class="label" style="padding:0 8px;margin:20px 0 8px;">Personal</div>
-    ${navBtn('routine','Daily Routine','calendar')}
-    ${navBtn('daily','Gym Log','dumbbell')}
-    ${navBtn('running','Running','run')}
-    ${navBtn('bills','Bills','receipt')}
-    ${navBtn('personalBalance','Net Worth','wallet')}
-
-    <div class="label" style="padding:0 8px;margin:20px 0 8px;">System</div>
-    ${navBtn('settings','Settings','settings')}
-
-    ${inProfile?(()=>{
-      const modules=getProfileModules(activeProfile);
-      return `<div class="label" style="padding:0 8px;margin:20px 0 8px;">${escapeHtml(activeProfile.name)}</div>
-      ${profBtn('dashboard','Dashboard','dashboard')}
-      ${modules.includes('contacts')?profBtn('contacts','Contacts','users'):''}
-      ${modules.includes('inventory')?profBtn('inventory','Inventory','package'):''}
-      ${modules.includes('analytics')?profBtn('analytics','Analytics','chart'):''}
-      ${profBtn('transactions','Ledger','dollar')}
-      ${profBtn('balance','Balance Sheet','wallet')}`;
-    })():''}
-
-    ${profiles.length>0&&!inProfile?`
-      <div class="label" style="padding:0 8px;margin:20px 0 8px;">Quick Switch</div>
-      ${profiles.slice(0,8).map(p=>`<div class="nav-item" onclick="navigate('dashboard','${p.id}')"><span style="width:8px;height:8px;border-radius:2px;background:${p.color};flex-shrink:0;"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span></div>`).join('')}
-    `:''}
-
-    <div style="margin-top:auto;padding:16px 8px 0;font-size:11px;color:var(--bone-mute);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-      <div class="mono" style="letter-spacing:0.04em;">${new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</div>
-      <button class="btn btn-ghost btn-sm" onclick="toggleTheme()" title="Toggle theme" style="padding:5px 8px;">${getTheme()==='light'?'🌙':'☀️'}</button>
-    </div>`;
-}
 
 // ============ VIEW ROUTER ============
-function renderView(){
-  switch(state.view){
-    case'command':return renderCommandCentre();
-    case'profiles':return renderProfiles();
-    case'dashboard':return renderDashboard();
-    case'contacts':return renderContacts();
-    case'analytics':return renderAnalytics();
-    case'transactions':return renderTransactions();
-    case'balance':return renderBalanceSheet();
-    case'inventory':return renderInventory();
-    case'daily':return renderDaily();
-    case'running':return renderRunning();
-    case'routine':return renderRoutine();
-    case'bills':return renderBills();
-    case'personalBalance':return renderPersonalBalance();
-    case'settings':return renderSettings();
-    default:return'';
-  }
-}
 
 // ============ MODAL HELPERS ============
 function showModal(title,bodyHtml,onSave,saveLabel='Save'){
@@ -667,7 +558,7 @@ function renderCommandCentre(){
     ${cmdHeaderHtml(fx)}
 
     <div id="cmd-sections" class="stagger">
-      ${getCmdOrder().map(key=>renderCmdSection(key,{profiles,include,profileSummaries,bizRevenue,bizCosts,bizProfit,personalBills,totalAssets,totalLiab,totalNet,monthlyBurn,recentActivity,fx,fy,prevFy,cmdFilter})).join('')}
+      ${getCmdOrder().map(key=>renderCmdSection(key,{profiles,include,profileSummaries,personalNet:personalAssets-personalLiab,bizRevenue,bizCosts,bizProfit,personalBills,totalAssets,totalLiab,totalNet,monthlyBurn,recentActivity,fx,fy,prevFy,cmdFilter})).join('')}
     </div>
   </div>`;
 }
@@ -727,7 +618,7 @@ function renderCmdSection(key,ctx){
     if(ctx.profileSummaries.length===0)return'';
     return wrap('breakdown',`
       <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Per-profile breakdown</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">All figures in ${ctx.fx.reporting}</div>
+      
       <table class="table" style="margin:0;">
         <thead><tr><th>Profile</th><th style="text-align:right;">Revenue</th><th style="text-align:right;" class="table-hide-mobile">Costs</th><th style="text-align:right;">Net</th><th style="text-align:right;" class="table-hide-mobile">Net Worth</th></tr></thead>
         <tbody>
@@ -780,7 +671,6 @@ function renderCmdSection(key,ctx){
   if(key==='activity'){
     return wrap('activity',`
       <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Recent activity</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Last 12 entries across included scopes</div>
       ${ctx.recentActivity.length===0?`<div style="color:var(--bone-mute);font-size:13px;padding:20px 0;text-align:center;">No activity yet.</div>`:`
         ${ctx.recentActivity.slice(0,12).map(a=>{
           const colour=a.type==='revenue'?'var(--jade)':a.type==='cost'?'var(--rust)':'var(--gold)';
@@ -912,150 +802,7 @@ function cmdCalToday(){
 
 
 // ============ PROFILES VIEW ============
-function renderProfiles(){
-  const profiles=store.get('profiles:list',[]);
-  const cards=profiles.map(p=>{
-    const contacts=store.get(`profile:${p.id}:contacts`,[]);
-    const txs=store.get(`profile:${p.id}:transactions`,[]);
-    const meta=store.get(`profile:${p.id}:meta`)||{};
-    const inventory=store.get(`profile:${p.id}:inventory`,[]);
-    const defCur=meta.currency||'£';
-    const revenue=txs.filter(t=>t.type==='revenue').reduce((a,b)=>a+toReporting(b.amount||0,b.currency||defCur),0);
-    const won=contacts.filter(c=>c.stage==='Won').length;
-    const modules=getProfileModules(meta);
-    const hasInventory=modules.includes('inventory');
-    const hasContacts=modules.includes('contacts');
-    // Build the three-stat block based on enabled modules
-    let stat1,stat2;
-    if(hasInventory){
-      const stockUnits=inventory.reduce((a,b)=>a+(b.qtyOnHand||0),0);
-      const sold=inventory.reduce((a,b)=>a+(b.qtySold||0),0);
-      stat1={label:'Stock',value:stockUnits};
-      stat2={label:'Sold',value:sold};
-    }else if(hasContacts){
-      stat1={label:'Contacts',value:contacts.length};
-      stat2={label:'Won',value:won};
-    }else{
-      const txCount=txs.length;
-      stat1={label:'Entries',value:txCount};
-      stat2={label:'Costs',value:fmtReporting(txs.filter(t=>t.type==='cost').reduce((a,b)=>a+toReporting(b.amount||0,b.currency||defCur),0))};
-    }
-    return `<div class="card" style="padding:22px;cursor:pointer;transition:all 160ms;position:relative;" onclick="navigate('dashboard','${p.id}')" onmouseenter="this.style.borderColor='var(--line-2)';this.querySelector('.edit-btn').style.opacity='1'" onmouseleave="this.style.borderColor='var(--line)';this.querySelector('.edit-btn').style.opacity='0'">
-      <button class="btn btn-ghost btn-sm edit-btn" style="position:absolute;top:14px;right:14px;opacity:0;transition:opacity 120ms;z-index:2;" onclick="event.stopPropagation();openEditProfile('${p.id}')">${icon('edit',13)}</button>
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px;">
-        <div style="width:38px;height:38px;border-radius:8px;background:${p.color}20;border:1px solid ${p.color}40;display:flex;align-items:center;justify-content:center;color:${p.color};">${icon('building',18)}</div>
-        <span class="chip" style="background:var(--ink-3);color:var(--bone-dim);border:1px solid var(--line);">${escapeHtml(p.type)}</span>
-      </div>
-      <div class="serif" style="font-size:22px;font-weight:500;margin-bottom:4px;letter-spacing:-0.01em;">${escapeHtml(p.name)}</div>
-      <div style="color:var(--bone-mute);font-size:12px;margin-bottom:18px;">Created ${fmtDate(p.createdAt)}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding-top:16px;border-top:1px solid var(--line);">
-        <div><div class="label">${stat1.label}</div><div class="mono" style="font-size:14px;margin-top:4px;font-weight:500;">${stat1.value}</div></div>
-        <div><div class="label">${stat2.label}</div><div class="mono" style="font-size:14px;margin-top:4px;font-weight:500;">${stat2.value}</div></div>
-        <div><div class="label">Revenue</div><div class="mono" style="font-size:14px;margin-top:4px;font-weight:500;">${fmtReporting(revenue)}</div></div>
-      </div>
-    </div>`;
-  }).join('');
 
-  return `<div class="page" style="max-width:1200px;">
-    <div class="header-row header-mobile">
-      <div>
-        <div class="label" style="margin-bottom:6px;">Your portfolio</div>
-        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Profiles</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">${profiles.length===0?'No profiles yet — create one to get started.':`${profiles.length} ${profiles.length===1?'profile':'profiles'} tracked`}</div>
-      </div>
-      <button class="btn btn-primary" onclick="openNewProfile()">${icon('plus',15)} New Profile</button>
-    </div>
-    ${profiles.length===0?`<div class="card" style="padding:60px;text-align:center;">
-      <div style="margin-bottom:16px;display:flex;justify-content:center;">${icon('building',32,'var(--bone-mute)')}</div>
-      <div class="serif" style="font-size:20px;margin-bottom:6px;">Start a new profile</div>
-      <div style="color:var(--bone-dim);font-size:14px;margin-bottom:20px;">Each profile is a self-contained CRM for one business or venture.</div>
-      <button class="btn btn-primary" onclick="openNewProfile()">${icon('plus',15)} Create your first profile</button>
-    </div>`:`<div class="stagger" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;">${cards}</div>`}
-  </div>`;
-}
-
-function openNewProfile(editingId){
-  const colors=['#4fe3f0','#3df5a8','#ffb547','#7aa2ff','#b57cff','#ff5c7a','#ffe066'];
-  const allTypes=getAllTypes();
-  const existing=editingId?store.get(`profile:${editingId}:meta`):null;
-  const isEdit=!!existing;
-  const initialModules=existing?getProfileModules(existing):MODULE_DEFAULTS['Lead Gen'];
-  const initialType=existing?.type||'Lead Gen';
-  const initialColor=existing?.color||colors[0];
-  const initialCurrency=existing?.currency||'£';
-  const initialName=existing?.name||'';
-
-  showModal(isEdit?'Edit profile':'New profile',`<div style="display:flex;flex-direction:column;gap:16px;">
-    <div><div class="label" style="margin-bottom:6px;">Business name</div><input class="field" id="np-name" placeholder="e.g. Acme Trading" value="${escAttr(initialName)}"></div>
-
-    <div>
-      <div class="label" style="margin-bottom:6px;">Type</div>
-      <select class="field" id="np-type" onchange="onTypeChange()">
-        ${allTypes.map(t=>`<option value="${escAttr(t)}" ${t===initialType?'selected':''}>${escapeHtml(t)}</option>`).join('')}
-        <option value="__custom__">+ Add custom type…</option>
-      </select>
-      <div id="np-custom-row" style="display:none;margin-top:8px;">
-        <input class="field" id="np-custom" placeholder="e.g. Restaurant / Real estate / Agency">
-      </div>
-    </div>
-
-    <div>
-      <div class="label" style="margin-bottom:8px;">Modules</div>
-      <div style="font-size:11.5px;color:var(--bone-mute);margin-bottom:10px;">Dashboard, Ledger and Balance sheet are always on. Toggle the rest based on what this business needs.</div>
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        ${ALL_MODULES.map(m=>`<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--ink-3);">
-          <input type="checkbox" id="np-mod-${m}" ${initialModules.includes(m)?'checked':''} style="accent-color:var(--ember);">
-          <span>${MODULE_LABELS[m]}</span>
-          <span style="margin-left:auto;font-size:11px;color:var(--bone-mute);">
-            ${m==='contacts'?'Leads, deals, pipeline stages':m==='analytics'?'Charts, conversion, sales trends':m==='inventory'?'Stock, units, sales channels':''}
-          </span>
-        </label>`).join('')}
-      </div>
-    </div>
-
-    <div><div class="label" style="margin-bottom:6px;">Default currency</div><select class="field" id="np-currency">
-      ${CURRENCIES.map(c=>`<option value="${c.symbol}" ${c.symbol===initialCurrency?'selected':''}>${c.label}</option>`).join('')}
-    </select></div>
-
-    <div><div class="label" style="margin-bottom:8px;">Accent colour</div>
-      <div id="np-colors" style="display:flex;gap:8px;">${colors.map(c=>`<button onclick="document.querySelectorAll('#np-colors button').forEach(b=>b.style.border='2px solid transparent');this.style.border='2px solid var(--bone)';" data-color="${c}" style="width:28px;height:28px;border-radius:6px;background:${c};border:${c===initialColor?'2px solid var(--bone)':'2px solid transparent'};cursor:pointer;"></button>`).join('')}</div>
-    </div>
-  </div>`,()=>{
-    const name=document.getElementById('np-name').value.trim();
-    if(!name){alert('Please enter a business name.');return false}
-
-    let type=document.getElementById('np-type').value;
-    if(type==='__custom__'){
-      const custom=document.getElementById('np-custom').value.trim();
-      if(!custom){alert('Please enter a custom type or pick one from the list.');return false}
-      type=custom;
-      addCustomType(custom);
-    }
-
-    const modules=ALL_MODULES.filter(m=>document.getElementById('np-mod-'+m).checked);
-    const colorBtn=document.querySelector('#np-colors button[style*="2px solid var(--bone)"]')||document.querySelector('#np-colors button');
-    const currency=document.getElementById('np-currency').value;
-    const color=colorBtn.dataset.color;
-
-    if(isEdit){
-      const updated={...existing,name,type,color,currency,modules};
-      store.set(`profile:${editingId}:meta`,updated);
-      const list=store.get('profiles:list',[]);
-      const idx=list.findIndex(p=>p.id===editingId);
-      if(idx>=0){list[idx]={...list[idx],name,type,color};store.set('profiles:list',list)}
-    }else{
-      const id=uid();
-      const meta={id,name,type,color,currency,modules,createdAt:new Date().toISOString()};
-      store.set(`profile:${id}:meta`,meta);
-      store.set(`profile:${id}:contacts`,[]);
-      store.set(`profile:${id}:transactions`,[]);
-      const list=store.get('profiles:list',[]);
-      list.unshift({id,name,type,color,createdAt:meta.createdAt});
-      store.set('profiles:list',list);
-    }
-    return true;
-  });
-}
 
 // Show/hide custom-type input + auto-suggest modules when type changes
 function onTypeChange(){
@@ -1148,7 +895,7 @@ function renderDashboard(){
   const activityChartTitle=hasContacts?'New contacts per day':'Daily revenue';
   const activityData=hasContacts?trend.map(t=>({label:t.label,value:t.contacts})):trend.map(t=>({label:t.label,value:t.revenue}));
 
-  const subtitle=hasContacts?'A complete view of activity, pipeline and finances':hasInventory?'A complete view of stock, sales and finances':'A complete view of finances and activity';
+  const subtitle='';
 
   return `<div class="page">
     ${profileHeaderHtml('Dashboard',subtitle,`<button class="btn" onclick="openTxModal()">${icon('plus',14)} Log money in/out</button><button class="btn btn-primary" onclick="openMoveModal(null,{from:state.profileId,to:'personal'})">${icon('transfer',14)} Move money</button>`)}
@@ -1168,11 +915,9 @@ function renderDashboard(){
       <div class="card" style="padding:22px;">
         ${hasContacts?`
           <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Pipeline</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">By stage</div>
           ${stagePie.length===0?`<div style="color:var(--bone-mute);font-size:13px;text-align:center;padding:40px 0;">No contacts yet</div>`:renderPieChart(stagePie)}
         `:hasInventory?`
           <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Top items</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">By units sold</div>
           ${inventory.length===0?`<div style="color:var(--bone-mute);font-size:13px;text-align:center;padding:40px 0;">No items yet</div>`:[...inventory].sort((a,b)=>(b.qtySold||0)-(a.qtySold||0)).slice(0,5).map(i=>{
             const max=Math.max(...inventory.map(x=>x.qtySold||0),1);
             const pct=((i.qtySold||0)/max)*100;
@@ -1186,7 +931,6 @@ function renderDashboard(){
           }).join('')}
         `:`
           <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Quick actions</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">This profile is ledger-only</div>
           <button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="navigate('transactions','${state.profileId}')">${icon('plus',14)} Log a transaction</button>
         `}
       </div>
@@ -1241,63 +985,8 @@ function profileHeaderHtml(title,subtitle,actions=''){
 }
 
 // ============ CHARTS ============
-function renderAreaChart(data,color='#4fe3f0'){
-  if(!data||data.length===0||data.every(d=>d.value===0))return `<div style="height:240px;display:flex;align-items:center;justify-content:center;color:var(--bone-mute);font-size:13px;">No data yet</div>`;
-  const W=600,H=180,P=20;
-  const max=Math.max(...data.map(d=>d.value),1);
-  const step=(W-P*2)/(data.length-1);
-  const pts=data.map((d,i)=>[P+i*step,H-P-(d.value/max)*(H-P*2)]);
-  const path=pts.map((p,i)=>(i===0?'M':'L')+p[0]+','+p[1]).join('');
-  const area=path+`L${pts[pts.length-1][0]},${H-P}L${P},${H-P}Z`;
-  const labels=data.filter((_,i)=>i%5===0||i===data.length-1);
-  return `<svg viewBox="0 0 ${W} ${H+20}" style="width:100%;height:240px;" preserveAspectRatio="none">
-    <defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.4"/><stop offset="100%" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-    ${[0.25,0.5,0.75].map(f=>`<line x1="${P}" x2="${W-P}" y1="${P+f*(H-P*2)}" y2="${P+f*(H-P*2)}" stroke="#26262d" stroke-dasharray="2 4"/>`).join('')}
-    <path d="${area}" fill="url(#ga)"/>
-    <path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"/>
-    ${labels.map((d,i)=>{const idx=data.indexOf(d);const x=P+idx*step;return `<text x="${x}" y="${H+15}" fill="#7d86b0" font-size="9" text-anchor="middle" font-family="JetBrains Mono">${escapeHtml(d.label)}</text>`}).join('')}
-  </svg>`;
-}
 
-function renderPieChart(data){
-  const total=data.reduce((a,b)=>a+b.value,0);
-  if(total===0)return'';
-  const cx=80,cy=80,r=60,ir=38;
-  let angle=-Math.PI/2;
-  const arcs=data.map(d=>{
-    const slice=(d.value/total)*Math.PI*2;
-    const x1=cx+Math.cos(angle)*r,y1=cy+Math.sin(angle)*r;
-    const x2=cx+Math.cos(angle+slice)*r,y2=cy+Math.sin(angle+slice)*r;
-    const x3=cx+Math.cos(angle+slice)*ir,y3=cy+Math.sin(angle+slice)*ir;
-    const x4=cx+Math.cos(angle)*ir,y4=cy+Math.sin(angle)*ir;
-    const large=slice>Math.PI?1:0;
-    angle+=slice;
-    return `<path d="M${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${ir},${ir} 0 ${large} 0 ${x4},${y4} Z" fill="${d.color}"/>`;
-  }).join('');
-  return `<div style="display:flex;justify-content:center;margin-bottom:12px;"><svg viewBox="0 0 160 160" style="width:160px;height:160px;">${arcs}</svg></div>
-    ${data.map(s=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;font-size:12px;">
-      <div style="display:flex;align-items:center;gap:8px;"><span style="width:8px;height:8px;border-radius:2px;background:${s.color};"></span><span style="color:var(--bone-dim);">${s.name}</span></div>
-      <span class="mono" style="color:var(--bone);">${s.value}</span>
-    </div>`).join('')}`;
-}
 
-function renderBarChart(data,colors=['#3df5a8','#ff5c7a']){
-  if(!data||data.length===0)return `<div style="height:240px;display:flex;align-items:center;justify-content:center;color:var(--bone-mute);font-size:13px;">No data yet</div>`;
-  const W=600,H=200,P=24;
-  const keys=Object.keys(data[0]).filter(k=>k!=='label');
-  const max=Math.max(...data.flatMap(d=>keys.map(k=>d[k])),1);
-  const slot=(W-P*2)/data.length;
-  const barW=Math.max(2,slot/(keys.length+0.5));
-  return `<svg viewBox="0 0 ${W} ${H+20}" style="width:100%;height:240px;" preserveAspectRatio="none">
-    ${[0.25,0.5,0.75].map(f=>`<line x1="${P}" x2="${W-P}" y1="${P+f*(H-P*2)}" y2="${P+f*(H-P*2)}" stroke="#26262d" stroke-dasharray="2 4"/>`).join('')}
-    ${data.map((d,i)=>keys.map((k,j)=>{
-      const x=P+i*slot+j*barW+(slot-barW*keys.length)/2;
-      const h=(d[k]/max)*(H-P*2);
-      return `<rect x="${x}" y="${H-P-h}" width="${barW-1}" height="${h}" fill="${colors[j%colors.length]}"/>`;
-    }).join('')).join('')}
-    ${data.filter((_,i)=>i%Math.max(1,Math.floor(data.length/8))===0).map(d=>{const i=data.indexOf(d);return `<text x="${P+i*slot+slot/2}" y="${H+15}" fill="#7d86b0" font-size="9" text-anchor="middle" font-family="JetBrains Mono">${escapeHtml(d.label)}</text>`}).join('')}
-  </svg>`;
-}
 
 // ============ CONTACTS VIEW ============
 function renderContacts(){
@@ -1880,75 +1569,8 @@ function confirmImportContacts(){
   }
 }
 
-function downloadFile(content,filename,type){
-  const blob=new Blob([content],{type});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');
-  a.href=url;a.download=filename;a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),100);
-}
 
 // ============ ANALYTICS VIEW ============
-function renderAnalytics(){
-  const contacts=store.get(`profile:${state.profileId}:contacts`,[]);
-  const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-  const meta=store.get(`profile:${state.profileId}:meta`);
-  const range=window._anaRange||30;
-  const cur=meta?.currency||'£';
-
-  const byDay=[];
-  for(let i=range-1;i>=0;i--){
-    const d=new Date();d.setDate(d.getDate()-i);
-    const ds=d.toISOString().slice(0,10);
-    byDay.push({label:d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}),revenue:txs.filter(t=>t.type==='revenue'&&t.date===ds).reduce((a,b)=>a+(b.amount||0),0),cost:txs.filter(t=>t.type==='cost'&&t.date===ds).reduce((a,b)=>a+(b.amount||0),0)});
-  }
-
-  const sourceMap={};
-  contacts.forEach(c=>{const s=c.source||'Unknown';if(!sourceMap[s])sourceMap[s]={source:s,total:0,won:0};sourceMap[s].total++;if(c.stage==='Won')sourceMap[s].won++});
-  const sources=Object.values(sourceMap).sort((a,b)=>b.total-a.total).slice(0,8);
-
-  const funnel=STAGES.map(s=>({stage:s,count:contacts.filter(c=>c.stage===s).length,color:STAGE_COLORS[s]}));
-
-  return `<div class="page">
-    ${profileHeaderHtml('Analytics','Performance and conversion deep-dive',`<select class="field" style="width:140px;" onchange="window._anaRange=parseInt(this.value);render()">
-      <option value="7" ${range===7?'selected':''}>Last 7 days</option>
-      <option value="30" ${range===30?'selected':''}>Last 30 days</option>
-      <option value="90" ${range===90?'selected':''}>Last 90 days</option>
-      <option value="365" ${range===365?'selected':''}>Last year</option>
-    </select>`)}
-
-    <div class="stagger" style="display:grid;gap:16px;">
-      <div class="card" style="padding:22px;">
-        <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Revenue vs cost</div>
-        <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Daily P&amp;L over the period</div>
-        ${renderBarChart(byDay)}
-        <div style="display:flex;gap:16px;margin-top:8px;font-size:11.5px;color:var(--bone-mute);">
-          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3df5a8;margin-right:6px;vertical-align:middle;"></span>Revenue</span>
-          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ff5c7a;margin-right:6px;vertical-align:middle;"></span>Cost</span>
-        </div>
-      </div>
-
-      <div class="grid-2 grid-mobile-1">
-        <div class="card" style="padding:22px;">
-          <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Funnel</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Contacts at each stage</div>
-          ${funnel.map(f=>{const max=Math.max(...funnel.map(x=>x.count),1);const pct=(f.count/max)*100;return `<div style="margin-bottom:12px;">
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><span style="color:var(--bone-dim);">${f.stage}</span><span class="mono">${f.count}</span></div>
-            <div style="height:8px;background:var(--ink-3);border-radius:2px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:${f.color};transition:width 400ms;"></div></div>
-          </div>`}).join('')}
-        </div>
-        <div class="card" style="padding:22px;">
-          <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Sources</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Where contacts come from</div>
-          ${sources.length===0?`<div style="color:var(--bone-mute);font-size:13px;padding:20px 0;">No source data yet.</div>`:sources.map(s=>{const conv=s.total>0?((s.won/s.total)*100).toFixed(0):0;return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;">
-            <span style="color:var(--bone-dim);">${escapeHtml(s.source)}</span>
-            <div style="display:flex;gap:16px;align-items:center;"><span class="mono" style="font-size:11.5px;color:var(--bone-mute);">${conv}% conv</span><span class="mono" style="min-width:30px;text-align:right;">${s.total}</span></div>
-          </div>`}).join('')}
-        </div>
-      </div>
-    </div>
-  </div>`;
-}
 
 // ============ TRANSACTIONS VIEW ============
 function renderTransactions(){
@@ -2016,7 +1638,7 @@ function renderTransactions(){
   </div>`;
 
   return `<div class="page" style="max-width:1300px;">
-    ${profileHeaderHtml('Ledger','Money in, money out, and profit by category',`<button class="btn" onclick="openMoveModal(null,{from:state.profileId,to:'personal'})">${icon('transfer',14)} Move money</button><button class="btn" onclick="openCategoryManager()">${icon('sparkles',14)} Categories</button><button class="btn btn-primary" onclick="openTxModal()">${icon('plus',14)} New entry</button>`)}
+    ${profileHeaderHtml('Ledger','',`<button class="btn" onclick="openMoveModal(null,{from:state.profileId,to:'personal'})">${icon('transfer',14)} Move money</button><button class="btn" onclick="openCategoryManager()">${icon('sparkles',14)} Categories</button><button class="btn btn-primary" onclick="openTxModal()">${icon('plus',14)} New entry</button>`)}
 
     <div class="stagger grid-3" style="margin-bottom:24px;">
       ${kpi('Revenue',fmtReporting(revRep),Object.keys(revByCur).length>1?`raw: ${fmtMultiCur(revByCur)}`:null,'trendUp','var(--jade)')}
@@ -2080,10 +1702,10 @@ function renderTxTable(filtered,allTxs,meta){
     const catColor=categoryColor(cat);
     const cur=t.currency||meta?.currency||'£';
     const isRevenue=t.type==='revenue';
-    const isUnpaid=isRevenue&&t.paid===false;
+    const isUnpaid=t.paid===false;
     const overdue=isUnpaid&&t.dueDate&&t.dueDate<todayKey;
     let statusBadge='';
-    if(isRevenue){
+    if(isRevenue||isUnpaid){
       if(isUnpaid){
         const due=t.dueDate?` · due ${fmtShortDate(t.dueDate)}`:'';
         const color=overdue?'var(--rust)':'var(--gold)';
@@ -2110,19 +1732,6 @@ function renderTxTable(filtered,allTxs,meta){
   </tbody></table>`;
 }
 
-function markTxPaid(id){
-  const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-  const tx=txs.find(x=>x.id===id);
-  if(!tx)return;
-  tx.paid=true;tx.dueDate=null;
-  store.set(`profile:${state.profileId}:transactions`,txs);
-  showToast(`Marked "${tx.description}" as paid`,'Undo',()=>{
-    const cur=store.get(`profile:${state.profileId}:transactions`,[]);
-    const t=cur.find(x=>x.id===id);
-    if(t){t.paid=false;store.set(`profile:${state.profileId}:transactions`,cur);render()}
-  },4000);
-  render();
-}
 
 function rerenderTxTable(){
   const txs=store.get(`profile:${state.profileId}:transactions`,[]);
@@ -2152,128 +1761,7 @@ function rerenderTxTable(){
   if(wrap)wrap.innerHTML=renderTxTable(filtered,txs,meta);
 }
 
-function openTxModal(id){
-  const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-  const meta=store.get(`profile:${state.profileId}:meta`);
-  const defaultCur=meta?.currency||'£';
-  const t=id?txs.find(x=>x.id===id):{date:today(),type:'revenue',description:'',category:'Sales',amount:'',currency:defaultCur,notes:''};
-  if(!t)return;
-  // Migration: legacy entries had no category/currency
-  if(!t.category)t.category=t.type==='revenue'?'Sales':'Other';
-  if(!t.currency)t.currency=defaultCur;
-
-  const buildCategoryOptions=(type,selected)=>{
-    const list=type==='revenue'?REVENUE_CATEGORIES:COST_CATEGORIES;
-    return list.map(c=>`<option value="${c}" ${c===selected?'selected':''}>${c}</option>`).join('');
-  };
-
-  showModal(id?'Edit entry':'New entry',`<div style="display:flex;flex-direction:column;gap:14px;">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-      <div><div class="label" style="margin-bottom:6px;">Date</div><input class="field" id="t-date" type="date" value="${t.date}"></div>
-      <div><div class="label" style="margin-bottom:6px;">Type</div>
-        <select class="field" id="t-type" onchange="onTxTypeChange()">
-          <option value="revenue" ${t.type==='revenue'?'selected':''}>Revenue</option>
-          <option value="cost" ${t.type==='cost'?'selected':''}>Cost</option>
-        </select>
-      </div>
-    </div>
-    <div><div class="label" style="margin-bottom:6px;">Description *</div><input class="field" id="t-desc" placeholder="e.g. Meta ads — April / Client invoice #104" value="${escAttr(t.description)}"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-      <div>
-        <div class="label" style="margin-bottom:6px;">Category</div>
-        <select class="field" id="t-cat">${buildCategoryOptions(t.type,t.category)}</select>
-      </div>
-      <div>
-        <div class="label" style="margin-bottom:6px;">Currency</div>
-        <select class="field" id="t-cur">
-          ${CURRENCIES.map(c=>`<option value="${c.symbol}" ${c.symbol===t.currency?'selected':''}>${c.label}</option>`).join('')}
-        </select>
-      </div>
-    </div>
-    <div>
-      <div class="label" style="margin-bottom:6px;">Amount *</div>
-      <input class="field" id="t-amount" type="number" step="0.01" placeholder="0.00" value="${t.amount||''}">
-    </div>
-    <div id="t-revenue-row" style="display:${t.type==='revenue'?'block':'none'};border:1px solid var(--line);border-radius:6px;padding:12px 14px;background:var(--ink-3);">
-      <div class="label" style="margin-bottom:8px;">Revenue status</div>
-      <div style="display:flex;gap:8px;margin-bottom:10px;">
-        <button type="button" id="t-paid-yes" class="btn btn-sm ${t.paid!==false?'btn-primary':''}" style="flex:1;" onclick="document.getElementById('t-paid-yes').classList.add('btn-primary');document.getElementById('t-paid-no').classList.remove('btn-primary');document.getElementById('t-paid').value='1';document.getElementById('t-due-row').style.display='none';">${icon('check',12)} Paid</button>
-        <button type="button" id="t-paid-no" class="btn btn-sm ${t.paid===false?'btn-primary':''}" style="flex:1;" onclick="document.getElementById('t-paid-no').classList.add('btn-primary');document.getElementById('t-paid-yes').classList.remove('btn-primary');document.getElementById('t-paid').value='0';document.getElementById('t-due-row').style.display='block';">${icon('clock',12)} Unpaid / pending</button>
-      </div>
-      <input type="hidden" id="t-paid" value="${t.paid===false?'0':'1'}">
-      <div id="t-due-row" style="display:${t.paid===false?'block':'none'};">
-        <div class="label" style="margin-bottom:6px;">Due date</div>
-        <input class="field" id="t-due" type="date" value="${t.dueDate||''}">
-        <div style="font-size:11px;color:var(--bone-mute);margin-top:4px;">Shows on the Command Centre calendar as a green dot until you mark it paid.</div>
-      </div>
-    </div>
-    <div>
-      <div class="label" style="margin-bottom:6px;">Notes</div>
-      <textarea class="field" id="t-notes" rows="2" placeholder="Optional context">${escapeHtml(t.notes||'')}</textarea>
-    </div>
-    <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--ink-3);">
-      <input type="checkbox" id="t-recurring" ${t.recurring?'checked':''} style="accent-color:var(--ember);">
-      <span>Repeat monthly</span>
-      <span style="margin-left:auto;font-size:11px;color:var(--bone-mute);">Auto-creates a new entry each month on the same day</span>
-    </label>
-    <label id="t-deduct-row" style="display:${t.type==='cost'?'flex':'none'};align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--ink-3);">
-      <input type="checkbox" id="t-deduct" ${t.deductFromCash!==false?'checked':''} style="accent-color:var(--jade);">
-      <span>Deduct from this profile's Cash in Balance Sheet</span>
-      <span style="margin-left:auto;font-size:11px;color:var(--bone-mute);">Costs only</span>
-    </label>
-  </div>`,()=>{
-    const desc=document.getElementById('t-desc').value.trim();
-    const amount=parseFloat(document.getElementById('t-amount').value);
-    if(!desc){alert('Description required.');return false}
-    if(!amount||amount<=0){alert('Amount must be greater than zero.');return false}
-    const txType=document.getElementById('t-type').value;
-    const paidVal=document.getElementById('t-paid')?.value;
-    const isPaid=txType==='revenue'?(paidVal!=='0'):true; // costs always 'paid'
-    const dueDate=txType==='revenue'&&!isPaid?(document.getElementById('t-due')?.value||null):null;
-    const upd={
-      id:t.id||uid(),
-      date:document.getElementById('t-date').value,
-      type:txType,
-      description:desc,
-      category:document.getElementById('t-cat').value,
-      currency:document.getElementById('t-cur').value,
-      amount,
-      notes:document.getElementById('t-notes').value,
-      recurring:document.getElementById('t-recurring').checked?'monthly':null,
-      paid:txType==='revenue'?isPaid:true,
-      dueDate,
-      deductFromCash:txType==='cost'&&document.getElementById('t-deduct').checked,
-      cashAssetId:t.cashAssetId||null,
-      deductedAmount:t.deductedAmount||null,
-      createdAt:t.createdAt||new Date().toISOString()
-    };
-
-    // Apply or update cash deduction (only for costs)
-    const result=processTxCashDeduction(state.profileId,upd,id?t:null);
-    if(upd.deductFromCash&&!result&&!id&&upd.type==='cost'){
-      const proceed=confirm(`No matching ${upd.currency} Cash asset found in this profile's Balance Sheet. The entry will be saved but no deduction will happen.\n\nSave anyway?`);
-      if(!proceed)return false;
-    }
-
-    const next=id?txs.map(x=>x.id===id?upd:x):[upd,...txs];
-    store.set(`profile:${state.profileId}:transactions`,next);
-    if(result){
-      showToast(`−${upd.currency}${upd.amount.toLocaleString('en-GB',{maximumFractionDigits:0})} from "${result.assetName}"`,null,null,3000);
-    }
-    return true;
-  });
-}
 // Re-populate the category dropdown when type changes
-function onTxTypeChange(){
-  const type=document.getElementById('t-type').value;
-  const cat=document.getElementById('t-cat');
-  const list=type==='revenue'?REVENUE_CATEGORIES:COST_CATEGORIES;
-  cat.innerHTML=list.map(c=>`<option value="${c}">${c}</option>`).join('');
-  const deductRow=document.getElementById('t-deduct-row');
-  if(deductRow)deductRow.style.display=type==='cost'?'flex':'none';
-  const revRow=document.getElementById('t-revenue-row');
-  if(revRow)revRow.style.display=type==='revenue'?'block':'none';
-}
 function deleteTx(id){
   const txs=store.get(`profile:${state.profileId}:transactions`,[]);
   const item=txs.find(t=>t.id===id);
@@ -2354,16 +1842,14 @@ function renderBalanceCore(scope,isPersonal){
       <div>
         <div class="label" style="margin-bottom:6px;">Money</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Net worth</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Track assets, liabilities, and net worth over time.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn" onclick="openMoveModal(null,{to:'personal'})">${icon('transfer',14)} Move money</button>
         <button class="btn" onclick="manualSnapshot('${scope}')" title="Save a snapshot of net worth right now">${icon('camera',14)} Snapshot</button>
         <button class="btn" onclick="${fnNewLiab}">${icon('plus',14)} Liability</button>
         <button class="btn btn-primary" onclick="${fnNew}">${icon('plus',14)} Asset</button>
       </div>
     </div>
-  `:profileHeaderHtml('Balance sheet','Assets, liabilities, and net position',`
+  `:profileHeaderHtml('Balance sheet','',`
     <button class="btn" onclick="manualSnapshot('${scope}')" title="Save a snapshot of net worth right now">${icon('camera',14)} Snapshot</button>
     <button class="btn" onclick="${fnNewLiab}">${icon('plus',14)} Liability</button>
     <button class="btn btn-primary" onclick="${fnNew}">${icon('plus',14)} Asset</button>
@@ -2450,7 +1936,7 @@ function renderBalanceCore(scope,isPersonal){
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <span class="mono" style="color:var(--rust);">${a.currency||'£'}${(a.amount||0).toLocaleString('en-GB',{maximumFractionDigits:0})}</span>
-                <button class="btn btn-ghost btn-sm" onclick="openBalanceModal('${scope}','liability','${a.id}')">${icon('edit',12)}</button>
+                ${a.auto==='ledger'?'':`<button class="btn btn-ghost btn-sm" onclick="openPayLiability('${scope}','${a.id}')" title="Record a payment: takes it from cash" style="color:var(--ember);font-weight:600;">Pay</button>`}<button class="btn btn-ghost btn-sm" onclick="openBalanceModal('${scope}','liability','${a.id}')">${icon('edit',12)}</button>
                 <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteBalanceItem('${scope}','${a.id}')">${icon('trash',12)}</button>
               </div>
             </div>`).join('')}
@@ -2490,31 +1976,6 @@ function renderBalanceCore(scope,isPersonal){
   </div>`;
 }
 
-function renderNetWorthChart(points){
-  if(points.length<2)return'';
-  const w=720,h=180,pad=20;
-  const xs=points.map((_,i)=>i);
-  const minNet=Math.min(...points.map(p=>p.net));
-  const maxNet=Math.max(...points.map(p=>p.net));
-  const range=maxNet-minNet||1;
-  const x=i=>pad+(i/(points.length-1))*(w-pad*2);
-  const y=v=>h-pad-((v-minNet)/range)*(h-pad*2);
-  const path=points.map((p,i)=>`${i===0?'M':'L'}${x(i).toFixed(1)},${y(p.net).toFixed(1)}`).join(' ');
-  const fillPath=`${path} L${x(points.length-1).toFixed(1)},${h-pad} L${x(0).toFixed(1)},${h-pad} Z`;
-  const lastNet=points[points.length-1].net;
-  const firstNet=points[0].net;
-  const trendUp=lastNet>=firstNet;
-  const stroke=trendUp?'#3df5a8':'#ff5c7a';
-  const fill=trendUp?'rgba(61,245,168,0.12)':'rgba(255,92,122,0.12)';
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:160px;display:block;" class="icon">
-    <path d="${fillPath}" fill="${fill}"/>
-    <path d="${path}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-    ${points.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.net).toFixed(1)}" r="3" fill="${stroke}"/>`).join('')}
-  </svg>
-  <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--bone-mute);margin-top:4px;font-family:'JetBrains Mono',monospace;">
-    <span>${fmtShortDate(points[0].date)}</span><span>${fmtShortDate(points[points.length-1].date)}</span>
-  </div>`;
-}
 
 function manualSnapshot(scope){
   if(takeSnapshot(scope)){
@@ -2612,7 +2073,7 @@ function renderInventory(){
   </div>`;
 
   return `<div class="page" style="max-width:1400px;">
-    ${profileHeaderHtml('Inventory',isCreator?'Stock, sales channels and unit economics':'Stock levels, sales and unit economics',`<button class="btn" onclick="confirmBackfill()" title="Create missing Revenue and COGS entries in the Ledger for past sales">${icon('refresh',14)} Sync Ledger</button><button class="btn btn-primary" onclick="openInventoryModal()">${icon('plus',14)} New item</button>`)}
+    ${profileHeaderHtml('Inventory','',`<button class="btn" onclick="confirmBackfill()" title="Create missing Revenue and COGS entries in the Ledger for past sales">${icon('refresh',14)} Sync Ledger</button><button class="btn btn-primary" onclick="openInventoryModal()">${icon('plus',14)} New item</button>`)}
 
     <div class="stagger grid-3" style="margin-bottom:24px;">
       ${kpi('Stock value',fmtReporting(stockValue),`${items.reduce((a,b)=>a+(b.qtyOnHand||0),0)} units on hand`,'package','var(--ember)')}
@@ -2625,7 +2086,6 @@ function renderInventory(){
 
     ${isCreator&&channelStats.length>0?`<div class="stagger card" style="padding:22px;margin-bottom:16px;">
       <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">By channel</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Performance per sales channel</div>
       ${channelStats.map(c=>{const max=Math.max(...channelStats.map(x=>x.revenue),1);const pct=(c.revenue/max)*100;return `<div style="margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
           <span style="color:var(--bone-dim);">${escapeHtml(c.channel)}</span>
@@ -2750,85 +2210,7 @@ function openInventoryModal(id){
 }
 
 // Sell 1 unit: decrement stock, increment sold count, add a Revenue ledger entry
-function quickSell(itemId){
-  const items=store.get(`profile:${state.profileId}:inventory`,[]);
-  const item=items.find(i=>i.id===itemId);
-  if(!item)return;
-  if((item.qtyOnHand||0)<=0){
-    if(!confirm(`No stock on hand for ${item.name}. Sell anyway (creates a backorder)?`))return;
-  }
-  item.qtyOnHand=(item.qtyOnHand||0)-1;
-  item.qtySold=(item.qtySold||0)+1;
-  store.set(`profile:${state.profileId}:inventory`,items);
 
-  // Auto-log: TWO entries — Revenue (sale price) + Cost (cost price as COGS)
-  const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-  const cur=item.currency||'£';
-  const dateStr=today();
-  // Revenue entry
-  if(item.salePrice>0){
-    txs.unshift({
-      id:uid(),
-      date:dateStr,
-      type:'revenue',
-      description:`Sold 1 × ${item.name}`,
-      category:'Sales',
-      currency:cur,
-      amount:item.salePrice||0,
-      notes:'Auto-logged from Inventory',
-      createdAt:new Date().toISOString(),
-      sourceItemId:item.id
-    });
-  }
-  // COGS entry
-  if(item.costPrice>0){
-    txs.unshift({
-      id:uid(),
-      date:dateStr,
-      type:'cost',
-      description:`COGS — 1 × ${item.name}`,
-      category:'Inventory',
-      currency:cur,
-      amount:item.costPrice||0,
-      notes:'Auto-logged from Inventory (cost of goods sold)',
-      createdAt:new Date().toISOString(),
-      sourceItemId:item.id
-    });
-  }
-  store.set(`profile:${state.profileId}:transactions`,txs);
-  render();
-}
-
-function quickRestock(itemId){
-  const qty=prompt('How many units to add to stock?','1');
-  if(!qty)return;
-  const n=parseInt(qty);
-  if(!n||n<=0)return;
-  const items=store.get(`profile:${state.profileId}:inventory`,[]);
-  const item=items.find(i=>i.id===itemId);
-  if(!item)return;
-  item.qtyOnHand=(item.qtyOnHand||0)+n;
-  store.set(`profile:${state.profileId}:inventory`,items);
-
-  // Optionally log a Startup/Inventory cost entry
-  if(item.costPrice>0&&confirm(`Restocked ${n} × ${item.name}. Log £${(n*item.costPrice).toLocaleString('en-GB')} as a Cost entry in the Ledger?`)){
-    const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-    txs.unshift({
-      id:uid(),
-      date:today(),
-      type:'cost',
-      description:`Restocked ${n} × ${item.name}`,
-      category:'Inventory',
-      currency:item.currency||'£',
-      amount:n*(item.costPrice||0),
-      notes:'Auto-logged from Inventory restock',
-      createdAt:new Date().toISOString(),
-      sourceItemId:item.id
-    });
-    store.set(`profile:${state.profileId}:transactions`,txs);
-  }
-  render();
-}
 
 // One-time fix: backfill missing COGS entries for sales that already happened.
 // For each item, count existing auto-logged Revenue entries (qty sold per ledger),
@@ -3218,7 +2600,6 @@ function renderDaily(){
       <div>
         <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Gym log</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Track gym attendance and splits — keep the streak alive.</div>
       </div>
       <button class="btn btn-primary" onclick="openDailyModal()">${icon('plus',14)} Log today</button>
     </div>
@@ -3236,7 +2617,7 @@ function renderDaily(){
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
         <div>
           <div class="serif" style="font-size:18px;font-weight:500;">${cal.mode==='year'?cal.year:cal.mode==='week'?weekRangeLabel(cal):cal.mode==='day'?new Date(cal.day||today()).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):monthName}</div>
-          <div style="font-size:12px;color:var(--bone-mute);margin-top:2px;">Click any day to log or edit</div>
+          
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <div style="display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;">
@@ -3673,7 +3054,6 @@ function renderRunning(){
       <div>
         <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Running</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Distance, duration, pace — every run logged.</div>
       </div>
       <button class="btn btn-primary" onclick="openRunModal()">${icon('plus',14)} Log run</button>
     </div>
@@ -3687,7 +3067,6 @@ function renderRunning(){
 
     <div class="stagger card" style="padding:22px;margin-bottom:16px;">
       <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Distance · 30 days</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">Kilometres run per day</div>
       ${renderAreaChart(days,'#7aa2ff')}
     </div>
 
@@ -4220,7 +3599,7 @@ function openBillsCalDayModal(date){
     }
     if(forecasts.length>0){
       html+=`<div><div class="label" style="margin-bottom:8px;">Recurring forecast</div>
-        <div style="font-size:11.5px;color:var(--bone-mute);margin-bottom:8px;">These are projected from past recurring bills. Atlas will auto-create them on their date.</div>`;
+        `;
       forecasts.forEach(f=>{
         html+=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;background:var(--ink-3);border:1px dashed var(--line);border-radius:6px;margin-bottom:6px;font-size:12.5px;">
           <span>${escapeHtml(f.label)}</span>
@@ -4591,18 +3970,6 @@ function renderCalendarGrid({year, month, eventsByDate={}, onClickFn=null, month
 // This makes edits and deletes reversible.
 
 // Apply (or re-apply) cash deduction. Returns {assetName, amount, currency} or null.
-function applyCashDeduction(scope, item, amount, currency){
-  // scope: 'personal' or profile id
-  if(!amount||amount<=0)return null;
-  const balance=store.get(balanceKey(scope),[]);
-  // Find Cash assets matching the currency, sort by amount desc
-  const cashAssets=balance.filter(b=>b.kind==='asset'&&b.category==='Cash'&&(b.currency||'£')===currency).sort((a,b)=>(b.amount||0)-(a.amount||0));
-  if(cashAssets.length===0)return null;
-  const target=cashAssets[0];
-  target.amount=(target.amount||0)-amount;
-  store.set(balanceKey(scope),balance);
-  return {assetId:target.id,assetName:target.name,amount,currency};
-}
 
 // Reverse a previous deduction (e.g. on edit or delete).
 function revertCashDeduction(scope, cashAssetId, amount){
@@ -4636,22 +4003,6 @@ function processBillCashDeduction(bill, prevBill){
 }
 
 // Same for ledger cost entries (per-profile, deducts from that profile's cash)
-function processTxCashDeduction(profileId, tx, prevTx){
-  if(prevTx&&prevTx.cashAssetId&&prevTx.deductedAmount){
-    revertCashDeduction(profileId,prevTx.cashAssetId,prevTx.deductedAmount);
-  }
-  if(tx.type==='cost'&&tx.deductFromCash!==false&&tx.amount>0){
-    const result=applyCashDeduction(profileId,tx,tx.amount,tx.currency||'£');
-    if(result){
-      tx.cashAssetId=result.assetId;
-      tx.deductedAmount=tx.amount;
-      return result;
-    }
-  }
-  tx.cashAssetId=null;
-  tx.deductedAmount=null;
-  return null;
-}
 
 
 // ============ DAILY ROUTINE ============
@@ -4663,10 +4014,6 @@ const DEFAULT_ROUTINE_CATEGORIES=[
   {id:'mosque',label:'Mosque',color:'#4fe3f0',icon:'building'},
   {id:'other',label:'Other',color:'#7d86b0',icon:'circle'}
 ];
-function getRoutineCategories(){
-  const custom=store.get('routine:categories:custom',[]);
-  return [...DEFAULT_ROUTINE_CATEGORIES,...custom];
-}
 
 function renderRoutine(){
   const logs=store.get('routine:log',[]);
@@ -4713,7 +4060,6 @@ function renderRoutine(){
       <div>
         <div class="label" style="margin-bottom:6px;">Health &amp; habits</div>
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Habits</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Tick off what you do each day, from chores to self-care, and watch your streaks build.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn" onclick="openRoutineCategoryManager()">${icon('settings',14)} Categories</button>
@@ -4888,42 +4234,6 @@ function setRoutineDayNotes(date,notes){
   store.set('routine:log',logs);
 }
 
-function openRoutineCategoryManager(){
-  const custom=store.get('routine:categories:custom',[]);
-  const colors=['#4fe3f0','#3df5a8','#ffb547','#7aa2ff','#b57cff','#ff5c7a','#ffe066','#5ef2e0'];
-
-  const renderCustomList=()=>custom.length===0?`<div style="color:var(--bone-mute);font-size:13px;padding:14px 0;text-align:center;">No custom categories yet.</div>`:custom.map((c,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--ink-3);border:1px solid var(--line);border-radius:6px;margin-bottom:6px;">
-    <span style="display:flex;align-items:center;gap:10px;"><span style="width:10px;height:10px;border-radius:2px;background:${c.color};"></span><span>${escapeHtml(c.label)}</span></span>
-    <button class="btn btn-ghost btn-sm btn-danger" onclick="removeRoutineCategory(${i})">${icon('trash',12)}</button>
-  </div>`).join('');
-
-  showCustomModal(`<div style="display:flex;flex-direction:column;gap:16px;">
-    <div>
-      <div class="serif" style="font-size:22px;font-weight:500;letter-spacing:-0.01em;">Routine categories</div>
-      <div style="font-size:13px;color:var(--bone-dim);margin-top:6px;">Built-in: House chores, Laundry, Massage, Self-care, Mosque, Other. Add your own below.</div>
-    </div>
-
-    <div>
-      <div class="label" style="margin-bottom:6px;">Add custom category</div>
-      <div style="display:flex;gap:8px;">
-        <input class="field" id="rc-label" placeholder="e.g. Meditation, Reading, Vitamins" style="flex:1;">
-        <select class="field" id="rc-color" style="width:120px;">
-          ${colors.map(c=>`<option value="${c}" style="background:${c};color:${c};">${c}</option>`).join('')}
-        </select>
-        <button class="btn btn-primary" onclick="addRoutineCategory()">Add</button>
-      </div>
-    </div>
-
-    <div>
-      <div class="label" style="margin-bottom:8px;">Your categories</div>
-      <div id="rc-list">${renderCustomList()}</div>
-    </div>
-
-    <div style="display:flex;justify-content:flex-end;">
-      <button class="btn" onclick="closeModal();render()">Done</button>
-    </div>
-  </div>`);
-}
 
 function addRoutineCategory(){
   const label=document.getElementById('rc-label').value.trim();
@@ -5123,96 +4433,6 @@ function deleteCalendarNote(id,date){
 // Runs on app load. For every transaction or bill marked recurring='monthly',
 // generates fresh instances for any month that's passed since the last instance.
 // Each generated instance is independent — editing/deleting it doesn't affect others.
-function processRecurring(){
-  const now=new Date();
-  let totalCreated=0;
-
-  // Bills
-  const bills=store.get('bills:log',[]);
-  const recurringBills=bills.filter(b=>b.recurring==='monthly');
-  recurringBills.forEach(template=>{
-    // Find all instances spawned from this template (or it's the template itself)
-    const seriesKey=template.seriesId||template.id;
-    const instances=bills.filter(b=>(b.seriesId===seriesKey)||(b.id===seriesKey));
-    // Sort by date desc
-    instances.sort((a,b)=>new Date(b.date)-new Date(a.date));
-    const latest=instances[0];
-    const latestDate=new Date(latest.date);
-    // Compute next due dates until we catch up to now
-    let nextDate=new Date(latestDate);
-    nextDate.setMonth(nextDate.getMonth()+1);
-    while(nextDate<=now){
-      // Generate a new instance
-      const newInstance={
-        ...template,
-        id:uid(),
-        date:nextDate.toISOString().slice(0,10),
-        seriesId:seriesKey,
-        recurring:null, // only the template/latest is the active marker
-        createdAt:new Date().toISOString()
-      };
-      bills.unshift(newInstance);
-      totalCreated++;
-      nextDate=new Date(nextDate);
-      nextDate.setMonth(nextDate.getMonth()+1);
-    }
-    // Move the recurring flag forward to the latest spawned instance
-    if(totalCreated>0){
-      // Strip recurring flag from old template, set on latest
-      bills.forEach(b=>{
-        if((b.seriesId===seriesKey||b.id===seriesKey)&&b!==bills[0])b.recurring=null;
-      });
-      bills[0].recurring='monthly';
-    }
-  });
-  store.set('bills:log',bills);
-
-  // Per-profile transactions
-  const profiles=store.get('profiles:list',[]);
-  let txCreated=0;
-  profiles.forEach(p=>{
-    const txs=store.get(`profile:${p.id}:transactions`,[]);
-    const recurringTxs=txs.filter(t=>t.recurring==='monthly');
-    let modified=false;
-    recurringTxs.forEach(template=>{
-      const seriesKey=template.seriesId||template.id;
-      const instances=txs.filter(t=>(t.seriesId===seriesKey)||(t.id===seriesKey));
-      instances.sort((a,b)=>new Date(b.date)-new Date(a.date));
-      const latest=instances[0];
-      const latestDate=new Date(latest.date);
-      let nextDate=new Date(latestDate);
-      nextDate.setMonth(nextDate.getMonth()+1);
-      while(nextDate<=now){
-        txs.unshift({
-          ...template,
-          id:uid(),
-          date:nextDate.toISOString().slice(0,10),
-          seriesId:seriesKey,
-          recurring:null,
-          createdAt:new Date().toISOString()
-        });
-        txCreated++;
-        modified=true;
-        nextDate=new Date(nextDate);
-        nextDate.setMonth(nextDate.getMonth()+1);
-      }
-      if(modified){
-        // Move recurring flag to newest
-        txs.forEach(t=>{
-          if((t.seriesId===seriesKey||t.id===seriesKey)&&t!==txs[0])t.recurring=null;
-        });
-        txs[0].recurring='monthly';
-      }
-    });
-    if(modified)store.set(`profile:${p.id}:transactions`,txs);
-  });
-
-  totalCreated+=txCreated;
-  if(totalCreated>0){
-    // Defer toast until after first render
-    setTimeout(()=>showToast(`Generated ${totalCreated} recurring ${totalCreated===1?'entry':'entries'} from monthly templates.`,null,null,4000),300);
-  }
-}
 
 
 // ============ BALANCE SNAPSHOTS ============
@@ -5811,20 +5031,6 @@ function bulkDeleteContacts(){
   render();
 }
 
-function bulkChangeStage(){
-  const sel=getSelectedContacts();
-  if(sel.size===0)return;
-  const stage=prompt(`Change stage for ${sel.size} contact${sel.size===1?'':'s'} to:\n${STAGES.join(', ')}`);
-  if(!stage||!STAGES.includes(stage)){if(stage)alert('Invalid stage. No changes made.');return}
-  const profileId=state.profileId;
-  const contacts=store.get(`profile:${profileId}:contacts`,[]);
-  let count=0;
-  const next=contacts.map(c=>{if(sel.has(c.id)){count++;return{...c,stage}}return c});
-  store.set(`profile:${profileId}:contacts`,next);
-  showToast(`Moved ${count} contact${count===1?'':'s'} to "${stage}"`,null,null,2500);
-  clearSelectedContacts();
-  render();
-}
 
 
 
@@ -5870,7 +5076,7 @@ function syncMerge3(base,mine,theirs,theirsNewer){
   if(__sIsObj(mine)&&__sIsObj(theirs)&&(base===undefined||__sIsObj(base))){
     const out={};const b=base||{};
     new Set([...Object.keys(mine),...Object.keys(theirs),...Object.keys(b)]).forEach(k=>{
-      const v=syncMerge3(b[k],mine[k],theirs[k],theirsNewer);
+      const v=(k==='amount'&&__sAdditive(b,mine,theirs))?__sAdd(b[k],mine[k],theirs[k]):syncMerge3(b[k],mine[k],theirs[k],theirsNewer);
       if(v!==undefined)out[k]=v;
     });
     return out;
@@ -5913,110 +5119,32 @@ if(typeof module!=='undefined'&&module.exports)module.exports={syncMerge3,syncSe
 let __chartSeq=0;
 
 // ---------- Sidebar (orbital mark, desktop footer) ----------
-function renderSidebar(){
-  const profiles=store.get('profiles:list',[]);
-  const activeProfile=state.profileId?store.get(`profile:${state.profileId}:meta`):null;
-  const inProfile=!!activeProfile&&!['command','profiles','daily','running','routine','bills','personalBalance','settings'].includes(state.view);
-  const navBtn=(view,label,iconName)=>`<div class="nav-item ${state.view===view?'active':''}" onclick="navigate('${view}')">${icon(iconName,15)}<span>${label}</span></div>`;
-  const profBtn=(view,label,iconName)=>`<div class="nav-item ${state.view===view?'active':''}" onclick="navigate('${view}','${state.profileId}')">${icon(iconName,15)}<span>${label}</span></div>`;
-  const group=(t)=>`<div class="label" style="padding:0 12px;margin:22px 0 6px;">${t}</div>`;
-  return `
-    <div style="padding:0 6px 18px;display:flex;align-items:center;gap:11px;">
-      ${atlasMark(34)}
-      <div>
-        <div class="serif" style="font-size:19px;font-weight:600;line-height:1;letter-spacing:-0.02em;">Atlas</div>
-        <div style="font-size:11px;color:var(--bone-mute);margin-top:3px;">${DESKTOP?`Desktop · saved on this ${MACHINE}`:'Browser mode'}</div>
-      </div>
-    </div>
-    <button class="nav-item" onclick="openGlobalSearch()" style="margin:0 0 6px;background:var(--ink-3);border:1px solid var(--line);width:100%;justify-content:flex-start;color:var(--bone-mute);">
-      ${icon('search',14)}<span style="flex:1;text-align:left;">Search</span>
-      <kbd style="background:transparent;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--bone-mute);">⌘K</kbd>
-    </button>
-    ${group('Overview')}
-    ${navBtn('command','Command Centre','dashboard')}
-    ${navBtn('profiles','Profiles','building')}
-    ${group('Personal')}
-    ${navBtn('routine','Daily routine','calendar')}
-    ${navBtn('daily','Gym log','dumbbell')}
-    ${navBtn('running','Running','run')}
-    ${navBtn('bills','Bills','receipt')}
-    ${navBtn('personalBalance','Net worth','wallet')}
-    ${inProfile?(()=>{
-      const modules=getProfileModules(activeProfile);
-      return `<div class="label" style="padding:0 12px;margin:22px 0 6px;display:flex;align-items:center;gap:8px;"><span style="width:8px;height:8px;border-radius:50%;background:${activeProfile.color};box-shadow:0 0 8px ${activeProfile.color};"></span>${escapeHtml(activeProfile.name)}</div>
-      ${profBtn('dashboard','Dashboard','dashboard')}
-      ${modules.includes('contacts')?profBtn('contacts','Contacts','users'):''}
-      ${modules.includes('inventory')?profBtn('inventory','Inventory','package'):''}
-      ${modules.includes('analytics')?profBtn('analytics','Analytics','chart'):''}
-      ${profBtn('transactions','Ledger','dollar')}
-      ${profBtn('balance','Balance sheet','wallet')}`;
-    })():''}
-    ${profiles.length>0&&!inProfile?`${group('Ventures')}
-      ${profiles.slice(0,8).map(p=>`<div class="nav-item" onclick="navigate('dashboard','${p.id}')"><span style="width:8px;height:8px;border-radius:50%;background:${p.color};box-shadow:0 0 8px ${p.color};flex-shrink:0;margin:0 3px;"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span></div>`).join('')}`:''}
-    <div style="margin-top:auto;padding-top:18px;">
-      ${navBtn('settings','Settings & data','settings')}
-      <div style="padding:12px 12px 0;font-size:11.5px;color:var(--bone-mute);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <span>${new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</span>
-        <button class="btn btn-ghost btn-sm" onclick="toggleTheme()" title="Switch light / dark" style="padding:5px 8px;">${getTheme()==='light'?'Dark':'Light'}</button>
-      </div>
-    </div>`;
-}
 
-function atlasMark(size){
-  return `<svg width="${size}" height="${size}" viewBox="18 2 92 116" aria-label="Atlas" role="img" style="flex-shrink:0;overflow:visible">
-    <defs>
-      <radialGradient id="atl-g" cx="36%" cy="28%" r="78%"><stop offset="0" stop-color="#ffffff"/><stop offset=".22" style="stop-color:var(--ember)"/><stop offset=".78" style="stop-color:var(--violet)"/><stop offset="1" stop-color="#6a3fc9"/></radialGradient>
-      <linearGradient id="atl-f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--bone)"/><stop offset="1" style="stop-color:var(--bone-mute)"/></linearGradient>
-      <clipPath id="atl-c"><circle cx="63" cy="37" r="30"/></clipPath>
-    </defs>
-    <ellipse cx="63" cy="37" rx="42" ry="11" fill="none" style="stroke:var(--ember)" stroke-opacity=".4" stroke-width="1.6" transform="rotate(-18 63 37)"/>
-    <circle cx="63" cy="37" r="30" fill="url(#atl-g)"/>
-    <g clip-path="url(#atl-c)" fill="none" stroke="#0b1030" stroke-opacity=".3" stroke-width="1.6"><ellipse cx="63" cy="37" rx="12.5" ry="30"/><ellipse cx="63" cy="37" rx="24" ry="30"/><path d="M33 37h60M35 23h56M35 51h56"/></g>
-    <g fill="none" stroke="url(#atl-f)" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M53 75 Q65 79 74 93" stroke-width="13"/><path d="M46.5 72 L54 76.5" stroke-width="6.5"/>
-      <path d="M53 75 L43 61 L37 49" stroke-width="7"/><path d="M69 73 L81 63 L89 51" stroke-width="7"/>
-      <path d="M73 93 L57 99 L54.5 112" stroke-width="7.6"/><path d="M76 95 L84 112 L101 112.5" stroke-width="7.6"/>
-    </g>
-    <circle cx="44" cy="71.5" r="6.6" fill="url(#atl-f)"/>
-  </svg>`;
-}
 
-// ---------- Orbital hero for Command Centre ----------
+// ---------- Command Centre hero: net worth and where it sits ----------
 function renderOrbitHero(ctx){
-  const fx=ctx.fx;
-  const ps=[...ctx.profileSummaries].sort((a,b)=>b.revenue-a.revenue);
-  const maxRev=Math.max(1,...ps.map(p=>Math.max(p.revenue,0)));
-  const C=200;
-  const rings=[112,146,180];
-  const speeds=[70,110,160];
-  const margin=ctx.bizRevenue>0?Math.max(-1,Math.min(1,ctx.bizProfit/ctx.bizRevenue)):0;
-  const gaugeR=70,circ=2*Math.PI*gaugeR;
-  const marginColor=margin>=0?'var(--jade)':'var(--rust)';
-  // place planets: ring = index % 3, angle spread within ring
-  const perRing=[[],[],[]];
-  ps.forEach((p,i)=>perRing[i%3].push(p));
-  const planets=perRing.map((list,ri)=>{
-    const R=rings[ri];
-    const g=list.map((p,j)=>{
-      const ang=(j/Math.max(1,list.length))*Math.PI*2+ri*0.9;
-      const x=C+Math.cos(ang)*R,y=C+Math.sin(ang)*R;
-      const r=6+13*Math.sqrt(Math.max(p.revenue,0)/maxRev);
-      return `<g class="orbit-planet" onclick="navigate('dashboard','${p.id}')"><title>${escapeHtml(p.name)} — revenue ${fmtReporting(p.revenue)}, net ${fmtReporting(p.profit)}</title>
-        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+7).toFixed(1)}" fill="${p.color}" opacity=".12"/>
-        <circle class="body" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${p.color}" filter="url(#planetGlow)"/>
-        <circle cx="${(x-r*0.35).toFixed(1)}" cy="${(y-r*0.35).toFixed(1)}" r="${(r*0.35).toFixed(1)}" fill="#fff" opacity=".35"/>
-      </g>`;
-    }).join('');
-    return `<g class="orbit-ring" style="animation-duration:${speeds[ri]}s;${ri===1?'animation-direction:reverse;':''}">${g}</g>`;
-  }).join('');
-  const ticks=Array.from({length:72},(_,i)=>{
-    const a=i/72*Math.PI*2,long=i%6===0;
-    const r1=194,r2=long?186:190;
-    return `<line x1="${(C+Math.cos(a)*r1).toFixed(1)}" y1="${(C+Math.sin(a)*r1).toFixed(1)}" x2="${(C+Math.cos(a)*r2).toFixed(1)}" y2="${(C+Math.sin(a)*r2).toFixed(1)}" stroke="var(--bone-mute)" stroke-opacity="${long?.6:.3}" stroke-width="1"/>`;
-  }).join('');
+  const ps=[...ctx.profileSummaries].sort((a,b)=>b.netWorth-a.netWorth);
   const periodLabel={thisMonth:'this month',lastMonth:'last month',thisFy:'this '+ctx.fy.label,lastFy:'last '+ctx.prevFy.label,all:'all time'}[ctx.cmdFilter]||'';
   const netColor=ctx.totalNet>=0?'var(--bone)':'var(--rust)';
-
+  // each slice is what one place is worth after its debts: you personally, and each business
+  const parts=[];
+  if(ctx.include&&ctx.include.personal)parts.push({id:'personal',name:'You, personally',color:'var(--bone-dim)',worth:ctx.personalNet,go:`navigate('personalBalance')`,personal:true});
+  ps.forEach(p=>parts.push({id:p.id,name:p.name,color:p.color,worth:p.netWorth,revenue:p.revenue,profit:p.profit,go:`navigate('dashboard','${p.id}')`}));
+  const pos=parts.filter(x=>x.worth>0),posTotal=pos.reduce((a,x)=>a+x.worth,0);
+  const bizShare=posTotal>0?pos.filter(x=>!x.personal).reduce((a,x)=>a+x.worth,0)/posTotal:0;
+  const pct=x=>posTotal>0&&x.worth>0?Math.round(x.worth/posTotal*100)+'%':'—';
+  const cx=110,cy=110,r=84,sw=24,circ=2*Math.PI*r,gap=pos.length>1?4:0;
+  let off=0;
+  const arcs=pos.map(x=>{const len=x.worth/posTotal*circ;
+    const seg=`<circle class="worth-arc" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${x.color}" stroke-width="${sw}" stroke-dasharray="${Math.max(.1,len-gap).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" onclick="${x.go}"><title>${escapeHtml(x.name)}: ${fmtReporting(x.worth)} (${pct(x)})</title></circle>`;
+    off+=len;return seg}).join('');
+  const row=x=>`<div class="row" onclick="${x.go}">
+      <span style="width:10px;height:10px;border-radius:50%;background:${x.color};${x.personal?'':`box-shadow:0 0 10px ${x.color};`}"></span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(x.name)}</span>
+      <span class="mono" style="text-align:right;font-size:12.5px;color:${x.worth<0?'var(--rust)':'var(--bone)'};">${fmtReporting(x.worth)}</span>
+      <span class="mono" style="text-align:right;font-size:12.5px;color:var(--bone-dim);">${x.personal?'':fmtReporting(x.revenue)}</span>
+      <span class="mono" style="text-align:right;font-size:12.5px;color:${x.personal?'var(--bone-mute)':x.profit>=0?'var(--jade)':'var(--rust)'};">${x.personal?'':(x.profit>=0?'+':'')+fmtReporting(x.profit)}</span>
+    </div>`;
   return `<div class="draggable-section card orbit-hero" data-section-id="hud" style="margin-bottom:16px;">
     <div class="drag-handle" title="Drag to reorder">⋮⋮</div>
     <div class="orbit-readout">
@@ -6026,35 +5154,22 @@ function renderOrbitHero(ctx){
         <span><span style="color:var(--jade);">▲</span> Assets ${fmtReporting(ctx.totalAssets)}</span>
         <span><span style="color:var(--rust);">▼</span> Liabilities ${fmtReporting(ctx.totalLiab)}</span>
       </div>
-      ${ps.length?`<div class="orbit-legend">
-        <div class="row" style="cursor:default;color:var(--bone-mute);font-size:12px;padding-top:0;padding-bottom:4px;"><span></span><span>Venture</span><span style="text-align:right;">Revenue</span><span style="text-align:right;min-width:84px;">Net, ${periodLabel}</span></div>
-        ${ps.map(p=>`<div class="row" onclick="navigate('dashboard','${p.id}')">
-          <span style="width:10px;height:10px;border-radius:50%;background:${p.color};box-shadow:0 0 10px ${p.color};"></span>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>
-          <span class="mono" style="text-align:right;color:var(--bone-dim);font-size:12.5px;">${fmtReporting(p.revenue)}</span>
-          <span class="mono" style="text-align:right;min-width:84px;font-size:12.5px;color:${p.profit>=0?'var(--jade)':'var(--rust)'};">${p.profit>=0?'+':''}${fmtReporting(p.profit)}</span>
-        </div>`).join('')}
-      </div>`:`<div style="margin-top:22px;color:var(--bone-dim);font-size:13.5px;line-height:1.55;max-width:42ch;">Each business you track becomes a planet here, sized by its revenue.</div>
-      <button class="btn btn-primary" style="margin-top:14px;" onclick="navigate('profiles');setTimeout(openNewProfile,50)">${icon('plus',14)} Add your first venture</button>`}
+      ${ps.length?`<div class="orbit-legend worth-legend">
+        <div class="row head"><span></span><span></span><span style="text-align:right;">Worth</span><span style="text-align:right;">Revenue</span><span style="text-align:right;">Net, ${periodLabel}</span></div>
+        ${parts.map(row).join('')}
+      </div>`:''}
+      ${ps.length?'':`<div style="margin-top:22px;color:var(--bone-dim);font-size:13.5px;line-height:1.55;max-width:42ch;">Add your businesses to see how much of your net worth sits in each one.</div>
+      <button class="btn btn-primary" style="margin-top:14px;" onclick="navigate('profiles');setTimeout(openNewProfile,50)">${icon('plus',14)} Add your first business</button>`}
     </div>
-    <div class="orbit-stage">
-      <svg viewBox="0 0 400 400" role="img" aria-label="Ventures orbiting your net worth">
-        <defs>
-          <radialGradient id="coreGrad" cx="38%" cy="32%"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".28" stop-color="var(--ember)"/><stop offset=".75" stop-color="var(--violet)"/><stop offset="1" stop-color="var(--violet)" stop-opacity=".6"/></radialGradient>
-          <radialGradient id="coreHalo"><stop offset=".45" stop-color="var(--ember)" stop-opacity=".28"/><stop offset="1" stop-color="var(--ember)" stop-opacity="0"/></radialGradient>
-          <filter id="planetGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
-        ${ticks}
-        ${rings.map((r,i)=>`<circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="${i===1?'var(--violet)':'var(--ember)'}" stroke-opacity=".22" stroke-width="1" ${i===2?'stroke-dasharray="2 5"':''}/>`).join('')}
-        <circle cx="${C}" cy="${C}" r="104" fill="url(#coreHalo)"/>
-        <circle cx="${C}" cy="${C}" r="${gaugeR}" fill="none" stroke="var(--line-2)" stroke-width="5"/>
-        ${Math.abs(margin)<0.005?'':`<circle cx="${C}" cy="${C}" r="${gaugeR}" fill="none" stroke="${marginColor}" stroke-width="5" stroke-linecap="round"
-          stroke-dasharray="${(Math.abs(margin)*circ).toFixed(1)} ${circ.toFixed(1)}" transform="${margin<0?`translate(${2*C} 0) scale(-1 1) `:''}rotate(-90 ${C} ${C})" filter="url(#planetGlow)"/>`}
-        <circle cx="${C}" cy="${C}" r="50" fill="url(#coreGrad)"/>
-        <text x="${C}" y="${C-2}" text-anchor="middle" font-family="Space Grotesk" font-weight="600" font-size="22" fill="#05121a">${ctx.bizRevenue>0?Math.round(margin*100)+'%':'—'}</text>
-        <text x="${C}" y="${C+16}" text-anchor="middle" font-family="Inter" font-size="9.5" fill="#05121a" opacity=".75">business margin</text>
-        ${planets}
+    <div class="worth-stage">
+      <div class="label" style="text-align:center;margin-bottom:12px;">Where your net worth sits</div>
+      <svg viewBox="0 0 220 220" role="img" aria-label="Share of net worth held personally and in each business">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--ink-3)" stroke-width="${sw}"/>
+        ${arcs}
+        <text x="${cx}" y="${cy+4}" text-anchor="middle" font-family="Space Grotesk" font-weight="600" font-size="34" fill="var(--bone)">${posTotal>0?Math.round(bizShare*100)+'%':'—'}</text>
+        <text x="${cx}" y="${cy+24}" text-anchor="middle" font-family="Inter" font-size="11" fill="var(--bone-mute)">in your businesses</text>
       </svg>
+      ${parts.some(x=>x.worth<0)?``:''}
     </div>
   </div>`;
 }
@@ -6157,34 +5272,6 @@ function renderNetWorthChart(points){
 }
 
 // ---------- prompt() replacements (Electron has no window.prompt) ----------
-function quickRestock(itemId){
-  const items=store.get(`profile:${state.profileId}:inventory`,[]);
-  const item=items.find(i=>i.id===itemId);
-  if(!item)return;
-  showModal(`Restock ${escapeHtml(item.name)}`,`<div style="display:flex;flex-direction:column;gap:14px;">
-    <div><div class="label" style="margin-bottom:6px;">Units to add</div><input class="field mono" id="rs-qty" type="number" min="1" value="1"></div>
-    ${item.costPrice>0?`<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer;background:var(--ink-3);">
-      <input type="checkbox" id="rs-log" checked style="accent-color:var(--ember);">
-      <span>Log the purchase cost in the Ledger</span>
-      <span style="margin-left:auto;font-size:11.5px;color:var(--bone-mute);">${item.currency||'£'}${item.costPrice} per unit</span>
-    </label>`:''}
-  </div>`,()=>{
-    const n=parseInt(document.getElementById('rs-qty').value);
-    if(!n||n<=0){alert('Enter how many units you are adding.');return false}
-    const cur=store.get(`profile:${state.profileId}:inventory`,[]);
-    const it=cur.find(i=>i.id===itemId);
-    it.qtyOnHand=(it.qtyOnHand||0)+n;
-    store.set(`profile:${state.profileId}:inventory`,cur);
-    const logIt=document.getElementById('rs-log');
-    if(logIt&&logIt.checked){
-      const txs=store.get(`profile:${state.profileId}:transactions`,[]);
-      txs.unshift({id:uid(),date:today(),type:'cost',description:`Restocked ${n} × ${it.name}`,category:'Inventory',currency:it.currency||'£',amount:n*(it.costPrice||0),notes:'Auto-logged from Inventory restock',createdAt:new Date().toISOString(),sourceItemId:it.id});
-      store.set(`profile:${state.profileId}:transactions`,txs);
-    }
-    showToast(`Added ${n} × ${it.name} to stock`,null,null,2500);
-    return true;
-  },'Add to stock');
-}
 
 function bulkChangeStage(){
   const sel=getSelectedContacts();
@@ -6360,7 +5447,7 @@ function anaKpi(label,value,opts={}){
 function anaCard(title,sub,body,extra=''){
   return `<div class="card" style="padding:22px;${extra}">
     <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">${title}</div>
-    <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">${sub}</div>
+    ${sub?`<div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">${sub}</div>`:'<div style="height:12px"></div>'}
     ${body}
   </div>`;
 }
@@ -6411,40 +5498,6 @@ function anaByCategory(txs,type,rep,palette){
 }
 const ANA_PAL=['#3fb4ff','#b57cff','#3df5a8','#ffb547','#7aa2ff','#ff5c7a','#5ef2e0','#c9a46a'];
 
-function renderAnalytics(){
-  const pid=state.profileId;
-  const meta=store.get(`profile:${pid}:meta`);
-  if(!meta)return '<div class="page">Profile not found.</div>';
-  const cur=meta.currency||'£';
-  const range=window._anaRange||30;
-  const kind=analyticsKind(meta);
-  const R=anaRangeKeys(range);
-  const rep=t=>toReporting(t.amount||0,t.currency||cur);
-  const txsAll=store.get(`profile:${pid}:transactions`,[]);
-  const txs=txsAll.filter(t=>anaIn(t.date,R.from,R.to));
-  const prev=txsAll.filter(t=>anaIn(t.date,R.pFrom,R.pTo));
-  const sum=(arr,type)=>arr.filter(t=>t.type===type).reduce((a,t)=>a+rep(t),0);
-  const F={rev:sum(txs,'revenue'),cost:sum(txs,'cost'),pRev:sum(prev,'revenue'),pCost:sum(prev,'cost')};
-  F.net=F.rev-F.cost;F.pNet=F.pRev-F.pCost;
-  const ctx={pid,meta,cur,range,R,rep,txsAll,txs,prev,F};
-
-  const autoKind=TYPE_TO_ANALYTICS[meta.type]||null;
-  const controls=`<select class="field" style="width:auto;min-width:170px;" title="Which analytics this business uses" onchange="setAnalyticsKind(this.value)">
-      <option value="auto" ${!meta.analyticsKind?'selected':''}>Auto (${escapeHtml(meta.type||'Other')})</option>
-      ${Object.entries(ANALYTICS_KINDS).map(([k,v])=>`<option value="${k}" ${meta.analyticsKind===k?'selected':''}>${v.label}</option>`).join('')}
-    </select>
-    <select class="field" style="width:140px;" onchange="window._anaRange=parseInt(this.value);render()">
-      <option value="7" ${range===7?'selected':''}>Last 7 days</option>
-      <option value="30" ${range===30?'selected':''}>Last 30 days</option>
-      <option value="90" ${range===90?'selected':''}>Last 90 days</option>
-      <option value="365" ${range===365?'selected':''}>Last 12 months</option>
-    </select>`;
-  const body=kind==='pipeline'?anaPipeline(ctx):kind==='product'?anaProduct(ctx):kind==='trading'?anaTrading(ctx):kind==='content'?anaContent(ctx):anaGeneral(ctx);
-  return `<div class="page">
-    ${profileHeaderHtml('Analytics',`${ANALYTICS_KINDS[kind].label} · ${ANALYTICS_KINDS[kind].desc}`,controls)}
-    ${body}
-  </div>`;
-}
 
 // ---------- Pipeline (lead gen, services, consulting, SaaS) ----------
 function anaPipeline(c){
@@ -6490,12 +5543,12 @@ function anaPipeline(c){
   </div>
   <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">
     ${anaCard('Funnel',`Where this period's ${many} are now${inP.length?'':' (showing all — none added in this period)'}`,anaBars(funnel)+(closedN?`<div style="font-size:12px;color:var(--bone-mute);margin-top:4px;">${closedN} closed without a sale (lost, unreachable or not interested)</div>`:''))}
-    ${anaCard('Sources',`Which channels bring ${many} that convert`,srcRows.length?`<table class="table"><thead><tr><th>Source</th><th style="text-align:right;">${cap(many)}</th><th style="text-align:right;">Won</th><th style="text-align:right;">Conv.</th></tr></thead><tbody>
+    ${anaCard('Sources','',srcRows.length?`<table class="table"><thead><tr><th>Source</th><th style="text-align:right;">${cap(many)}</th><th style="text-align:right;">Won</th><th style="text-align:right;">Conv.</th></tr></thead><tbody>
       ${srcRows.map(([s,v])=>`<tr><td>${escapeHtml(s)}</td><td class="mono" style="text-align:right;">${v.n}</td><td class="mono" style="text-align:right;color:var(--jade);">${v.won}</td><td class="mono" style="text-align:right;">${v.n?Math.round(v.won/v.n*100):0}%</td></tr>`).join('')}
     </tbody></table>`:`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;">Set a source on your ${many} to see which channels work.</div>`)}
   </div>
-  ${anaCard('Revenue vs cost','Money in and out over the period',anaRevCostChart(txs,c.range,rep),'margin-bottom:16px;')}
-  ${anaCard('Where the money goes','Costs by category this period',anaBars(anaByCategory(txs,'cost',rep,ANA_PAL),{empty:'No costs logged in this period.'}))}`;
+  ${anaCard('Revenue vs cost','',anaRevCostChart(txs,c.range,rep),'margin-bottom:16px;')}
+  ${anaCard('Where the money goes','',anaBars(anaByCategory(txs,'cost',rep,ANA_PAL),{empty:'No costs logged in this period.'}))}`;
 }
 
 // ---------- Product sales (e-commerce, wholesale, books) ----------
@@ -6552,18 +5605,18 @@ function anaProduct(c){
     ${anaKpi('Stock alerts',outN+lowN,{sub:`${outN} out · ${lowN} low (3 or fewer)`,accent:outN+lowN?'var(--rust)':'var(--bone)'})}
   </div>
   <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
-    ${anaCard('Best sellers','By revenue this period',top.length?`<table class="table"><thead><tr><th>Product</th><th style="text-align:right;">Units</th><th style="text-align:right;">Revenue</th><th style="text-align:right;" class="table-hide-mobile">Margin / unit</th></tr></thead><tbody>
+    ${anaCard('Best sellers','',top.length?`<table class="table"><thead><tr><th>Product</th><th style="text-align:right;">Units</th><th style="text-align:right;">Revenue</th><th style="text-align:right;" class="table-hide-mobile">Margin / unit</th></tr></thead><tbody>
       ${top.map(p=>{const m=toReporting((p.it.salePrice||0)-(p.it.costPrice||0),p.it.currency||c.cur);return `<tr><td>${escapeHtml(p.it.name)}</td><td class="mono" style="text-align:right;">${p.units}</td><td class="mono" style="text-align:right;">${fmtReporting(p.rev)}</td><td class="mono table-hide-mobile" style="text-align:right;color:${m>=0?'var(--jade)':'var(--rust)'};">${fmtReporting(m)}</td></tr>`}).join('')}
     </tbody></table>${unlinked>0?`<div style="font-size:12px;color:var(--bone-mute);margin-top:10px;">Plus ${fmtReporting(unlinked)} of sales logged in the Ledger without a product.</div>`:''}`:`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;">No product sales in this period. Use “Sell” in Inventory so each sale is tied to a product.</div>`)}
-    ${anaCard('Sales by channel','Share of product revenue',anaBars(chRows,{empty:'Set a channel on your products (Amazon, Shopify, direct…) to compare them.'}))}
+    ${anaCard('Sales by channel','',anaBars(chRows,{empty:'Set a channel on your products (Amazon, Shopify, direct…) to compare them.'}))}
   </div>
   <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
-    ${anaCard('Revenue vs cost','Sales against everything spent',anaRevCostChart(txs,c.range,rep))}
-    ${anaCard('Running out','Days of stock left at the last 30 days’ sales rate',cover.length?cover.map(x=>{const d=x.days;const col=d<=7?'var(--rust)':d<=30?'var(--gold)':'var(--jade)';return `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;">
+    ${anaCard('Revenue vs cost','',anaRevCostChart(txs,c.range,rep))}
+    ${anaCard('Running out','',cover.length?cover.map(x=>{const d=x.days;const col=d<=7?'var(--rust)':d<=30?'var(--gold)':'var(--jade)';return `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;">
       <div><div>${escapeHtml(x.i.name)}</div><div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;">${x.i.qtyOnHand||0} left · ${(x.rate*30).toFixed(0)} sold in 30 days</div></div>
       <span class="mono" style="color:${col};font-weight:600;">${(x.i.qtyOnHand||0)<=0?'Out':d===Infinity?'—':Math.floor(d)+' days'}</span></div>`}).join(''):`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;">No products have sold in the last 30 days.</div>`)}
   </div>
-  ${anaCard('Costs outside stock','Running costs this period, excluding cost of goods and restocks',anaBars(anaByCategory(txs.filter(t=>t.type==='cost'&&!isCogs(t)&&!/^Restocked/i.test(t.description||'')),'cost',rep,ANA_PAL),{empty:'No other costs logged in this period.'})+(opex>0&&F.rev>0?`<div style="font-size:12px;color:var(--bone-mute);margin-top:6px;">Running costs are ${Math.round(opex/F.rev*100)}% of sales.</div>`:''))}`;
+  ${anaCard('Costs outside stock','',anaBars(anaByCategory(txs.filter(t=>t.type==='cost'&&!isCogs(t)&&!/^Restocked/i.test(t.description||'')),'cost',rep,ANA_PAL),{empty:'No other costs logged in this period.'})+(opex>0&&F.rev>0?`<div style="font-size:12px;color:var(--bone-mute);margin-top:6px;">Running costs are ${Math.round(opex/F.rev*100)}% of sales.</div>`:''))}`;
 }
 
 // ---------- Trading & investment ----------
@@ -6632,11 +5685,11 @@ function anaContent(c){
     ${anaKpi('Net',fmtReporting(F.net),{delta:anaDelta(F.net,F.pNet),accent:F.net>=0?'var(--jade)':'var(--rust)'})}
   </div>
   <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">
-    ${anaCard('Income by stream','Uses the Ledger category, e.g. Ads, Sponsorship, Affiliate',anaBars(streams,{empty:'No income logged in this period.'}))}
-    ${anaCard('Stream momentum','This period against the one before',growing.length?growing.map(s=>{const d=anaDelta(s.value,s.prev);return `<div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${escapeHtml(s.label)}</span><span class="mono">${fmtReporting(s.value)} <span style="color:${d&&d.up?'var(--jade)':'var(--rust)'};margin-left:8px;">${d?d.txt:''}</span></span></div>`}).join(''):`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;">Nothing to compare yet.</div>`)}
+    ${anaCard('Income by stream','',anaBars(streams,{empty:'No income logged in this period.'}))}
+    ${anaCard('Stream momentum','',growing.length?growing.map(s=>{const d=anaDelta(s.value,s.prev);return `<div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${escapeHtml(s.label)}</span><span class="mono">${fmtReporting(s.value)} <span style="color:${d&&d.up?'var(--jade)':'var(--rust)'};margin-left:8px;">${d?d.txt:''}</span></span></div>`}).join(''):`<div style="color:var(--bone-mute);font-size:13px;padding:16px 0;">Nothing to compare yet.</div>`)}
   </div>
-  ${anaCard('Monthly income','Last 12 months, all streams',renderAreaChart(months,'#b57cff'),'margin-bottom:16px;')}
-  ${anaCard('Revenue vs cost','Money in and out over the period',anaRevCostChart(txs,c.range,rep))}`;
+  ${anaCard('Monthly income','',renderAreaChart(months,'#b57cff'),'margin-bottom:16px;')}
+  ${anaCard('Revenue vs cost','',anaRevCostChart(txs,c.range,rep))}`;
 }
 
 // ---------- General / finance only ----------
@@ -6650,10 +5703,10 @@ function anaGeneral(c){
     ${anaKpi('Net',fmtReporting(F.net),{delta:anaDelta(F.net,F.pNet),accent:F.net>=0?'var(--jade)':'var(--rust)'})}
     ${anaKpi('Net margin',F.rev>0?margin.toFixed(0)+'%':'—',{accent:margin>=0?'var(--jade)':'var(--rust)'})}
   </div>
-  ${anaCard('Revenue vs cost','Money in and out over the period',anaRevCostChart(txs,c.range,rep),'margin-bottom:16px;')}
+  ${anaCard('Revenue vs cost','',anaRevCostChart(txs,c.range,rep),'margin-bottom:16px;')}
   <div class="stagger grid-2 grid-mobile-1">
-    ${anaCard('Revenue by category','This period',anaBars(anaByCategory(txs,'revenue',rep,ANA_PAL),{empty:'No revenue logged in this period.'}))}
-    ${anaCard('Costs by category','This period',anaBars(anaByCategory(txs,'cost',rep,['#ff5c7a','#ffb547','#b57cff','#7aa2ff','#c9a46a']),{empty:'No costs logged in this period.'}))}
+    ${anaCard('Revenue by category','',anaBars(anaByCategory(txs,'revenue',rep,ANA_PAL),{empty:'No revenue logged in this period.'}))}
+    ${anaCard('Costs by category','',anaBars(anaByCategory(txs,'cost',rep,['#ff5c7a','#ffb547','#b57cff','#7aa2ff','#c9a46a']),{empty:'No costs logged in this period.'}))}
   </div>`;
 }
 
@@ -6693,7 +5746,7 @@ function renderFinancialPosition(d){
       <div class="serif" style="font-size:18px;font-weight:500;">Financial position</div>
       <button class="btn btn-ghost btn-sm" onclick="navigate('balance','${pid}')">Balance sheet ${icon('chevron',13)}</button>
     </div>
-    <div style="font-size:12px;color:var(--bone-mute);margin-bottom:14px;">What the business owns and owes, plus how it's trading</div>
+    
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
       <div style="padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--ink-3);">
@@ -6852,7 +5905,7 @@ function markTxPaid(id){
   let res=null;
   if(tx.deductFromCash!==false&&!tx.cashAssetId){tx.deductFromCash=true;res=processTxCashDeduction(pid,tx,null)}
   store.set(`profile:${pid}:transactions`,txs);
-  showToast(`Marked “${tx.description}” paid${res?` · +${res.currency}${Math.round(res.amount).toLocaleString('en-GB')} to ${res.assetName}`:''}`,'Undo',()=>{
+  showToast(`Marked “${tx.description}” paid${res?` · ${res.direction==='out'?'−':'+'}${res.currency}${Math.round(res.amount).toLocaleString('en-GB')} ${res.direction==='out'?'from':'to'} ${res.assetName}`:''}`,'Undo',()=>{
     const cur=store.get(`profile:${pid}:transactions`,[]);
     const t=cur.find(x=>x.id===id);
     if(!t)return;
@@ -6931,11 +5984,11 @@ function openTxModal(id){
       <select class="field" id="t-cat" onchange="if(this.value==='__new__'){document.getElementById('t-cat-new-row').style.display='block';document.getElementById('t-cat-new').focus()}else document.getElementById('t-cat-new-row').style.display='none'">${catOpts(t.type,t.category)}</select>
       <div id="t-cat-new-row" style="display:none;margin-top:8px;"><input class="field" id="t-cat-new" placeholder="New category name" style="margin-bottom:10px;">${colorPicker('t-cat-color',SWATCHES[(Object.keys(getCatColors()).length*5+2)%SWATCHES.length][1],{compact:true})}</div>
     </div>
-    <div id="t-revenue-row" style="display:${t.type==='revenue'?'block':'none'};">
+    <div id="t-revenue-row" style="display:block;">
       <div class="label" style="margin-bottom:6px;">Has it been paid?</div>
       <div style="display:flex;gap:8px;">
         <button type="button" id="t-paid-yes" class="btn btn-sm ${t.paid!==false?'btn-primary':''}" style="flex:1;" onclick="setTxPaid(true)">${icon('check',12)} Paid</button>
-        <button type="button" id="t-paid-no" class="btn btn-sm ${t.paid===false?'btn-primary':''}" style="flex:1;" onclick="setTxPaid(false)">${icon('clock',12)} Invoice sent, not paid yet</button>
+        <button type="button" id="t-paid-no" class="btn btn-sm ${t.paid===false?'btn-primary':''}" style="flex:1;" onclick="setTxPaid(false)">${icon('clock',12)} <span id="t-paid-no-lab">${t.type==='cost'?'Not paid yet (a bill to pay)':'Invoice sent, not paid yet'}</span></button>
       </div>
       <input type="hidden" id="t-paid" value="${t.paid===false?'0':'1'}">
       <div id="t-due-row" style="display:${t.paid===false?'block':'none'};margin-top:10px;">
@@ -6967,7 +6020,7 @@ function openTxModal(id){
       if(!category){alert('Name the new category.');return false}
       addProfileCategory(pid,txType,category);setCatColor(category,document.getElementById('t-cat-color').value);
     }
-    const isPaid=txType==='revenue'?document.getElementById('t-paid').value!=='0':true;
+    const isPaid=document.getElementById('t-paid').value!=='0';
     const acct=document.getElementById('t-acct').value;
     const upd={
       ...t,
@@ -6978,8 +6031,8 @@ function openTxModal(id){
       amount:round2(amount),
       notes:document.getElementById('t-notes').value,
       recurring:document.getElementById('t-recurring').checked?'monthly':null,
-      paid:txType==='revenue'?isPaid:true,
-      dueDate:txType==='revenue'&&!isPaid?(document.getElementById('t-due').value||null):null,
+      paid:isPaid,
+      dueDate:!isPaid?(document.getElementById('t-due').value||null):null,
       deductFromCash:!!acct,
       accountId:acct===NEW_CASH?ensureCash(pid,document.getElementById('t-cur').value):(acct||null),
       createdAt:t.createdAt||new Date().toISOString(),
@@ -7014,11 +6067,11 @@ function onTxTypeChange(){
   if(cat)cat.innerHTML=getTxCategories(meta,type).map(c=>`<option value="${escAttr(c)}">${escapeHtml(c)}</option>`).join('')+`<option value="__new__">+ New category…</option>`;
   const nr=document.getElementById('t-cat-new-row');if(nr)nr.style.display='none';
   const revRow=document.getElementById('t-revenue-row');
-  if(revRow)revRow.style.display=type==='revenue'?'block':'none';
+  if(revRow)revRow.style.display='block';
   const stRow=document.getElementById('t-stock-row');if(stRow)stRow.style.display=type==='revenue'?'block':'none';
   const lbl=document.getElementById('t-acct-label');
   if(lbl)lbl.textContent=type==='revenue'?'Paid into':'Paid from';
-  if(type==='cost')setTxPaid(true);
+  __paidLabels(type);
 }
 
 // ---- recurring engine (override): new instances get their own cash effect ----
@@ -7030,7 +6083,9 @@ function processRecurring(){
     let next=new Date(instances[0].date);next.setMonth(next.getMonth()+1);
     let made=0;
     while(next<=now){
-      const inst={...template,id:uid(),date:next.toISOString().slice(0,10),seriesId:seriesKey,recurring:null,cashAssetId:null,deductedAmount:null,createdAt:new Date().toISOString()};
+      const __d=next.toISOString().slice(0,10),__id='rc'+seriesKey+__d.replace(/-/g,'');
+      if(list.some(x=>x.id===__id||((x.seriesId===seriesKey||x.id===seriesKey)&&x.date===__d))){next=new Date(next);next.setMonth(next.getMonth()+1);continue}
+      const inst={...template,id:__id,date:__d,seriesId:seriesKey,recurring:null,cashAssetId:null,deductedAmount:null,createdAt:new Date().toISOString()};
       if(inst.paid===false){inst.dueDate=inst.date}
       onNew(inst);
       list.unshift(inst);made++;
@@ -7262,9 +6317,7 @@ function renderLedgerMoves(pid){
   const inTot=inFy.filter(m=>m.to===pid).reduce((a,m)=>a+toReporting(m.toAmount,m.toCurrency),0);
   return `<div class="card" style="padding:22px;margin-bottom:16px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;flex-wrap:wrap;">
-      <div><div class="serif" style="font-size:18px;font-weight:500;">Money moved</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-top:2px;">Drawings, dividends, loans and transfers. These change cash, not profit.</div></div>
-      <button class="btn btn-sm" onclick="openMoveModal(null,{from:'${pid}',to:'personal'})">${icon('transfer',13)} Move money</button>
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Money moved</div></div>
     </div>
     ${moves.length?`<div style="display:flex;gap:22px;margin:10px 0 6px;font-size:12.5px;color:var(--bone-dim);flex-wrap:wrap;">
       <span>Taken out this ${escapeHtml(fy.label)}: <span class="mono" style="color:var(--gold);">${fmtReporting(outTot)}</span></span>
@@ -7472,7 +6525,7 @@ function stockLossesCard(pid){
   const by={};L.forEach(l=>{by[l.reason]=(by[l.reason]||0)+toReporting(l.value,l.currency)});
   return `<div class="card" style="padding:22px;margin-top:16px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock losses</div><div style="font-size:12px;color:var(--bone-mute);margin-top:3px;">Lost, damaged or written-off stock, counted as a cost in the Ledger</div></div>
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock losses</div></div>
       <div style="display:flex;gap:22px;flex-wrap:wrap;">
         <div><div class="label">Lost at cost</div><div class="serif mono" style="font-size:20px;color:var(--rust);margin-top:4px;">${fmtReporting(val)}</div></div>
         <div><div class="label">Units</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${units}</div></div>
@@ -7559,7 +6612,7 @@ function stockPurchasesCard(pid){
   const tot=P.reduce((a,p)=>a+toReporting(p.total,p.currency),0),units=P.reduce((a,p)=>a+p.qty,0);
   return `<div class="card" style="padding:22px;margin-top:16px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock bought</div><div style="font-size:12px;color:var(--bone-mute);margin-top:3px;">Restocks: cash turned into stock. Becomes a cost when sold or written off.</div></div>
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Stock bought</div></div>
       <div style="display:flex;gap:22px;"><div><div class="label">Spent</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${fmtReporting(tot)}</div></div><div><div class="label">Units</div><div class="serif mono" style="font-size:20px;margin-top:4px;">${units}</div></div></div>
     </div>
     <table class="table"><thead><tr><th>Date</th><th>Item</th><th style="text-align:right;">Units</th><th style="text-align:right;">Each</th><th style="text-align:right;">Total</th><th>Paid from</th><th></th></tr></thead><tbody>
@@ -7636,8 +6689,7 @@ function renderCashflow(){
   return `<div class="page" style="max-width:1300px;">
     <div class="header-row header-mobile">
       <div><div class="label" style="margin-bottom:6px;">Money</div>
-        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;">Cash flow</h1>
-        <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">What your businesses pay you, against what you spend.</div></div>
+        <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;">Cash flow</h1></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn" onclick="navigate('bills');setTimeout(()=>openBillModal(),60)">${icon('plus',14)} Add bill</button>
         <button class="btn btn-primary" onclick="openMoveModal(null,{to:'personal'})">${icon('transfer',14)} Move money</button>
@@ -7650,7 +6702,7 @@ function renderCashflow(){
       ${anaKpi('Savings rate',rate===null?'—':Math.round(rate)+'%',{sub:'of what you paid yourself',accent:rate===null?'var(--bone)':rate>=20?'var(--jade)':rate>=0?'var(--gold)':'var(--rust)'})}
     </div>
     <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
-      ${anaCard('Month by month','Paid to you against bills, last 12 months',`${renderBarChart(months.map(x=>({label:x.label,in:x.in,out:x.out})),['#3df5a8','#ffb547'])}
+      ${anaCard('Month by month','',`${renderBarChart(months.map(x=>({label:x.label,in:x.in,out:x.out})),['#3df5a8','#ffb547'])}
         <div style="display:flex;gap:16px;margin-top:8px;font-size:11.5px;color:var(--bone-mute);">
           <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3df5a8;margin-right:6px;vertical-align:middle;"></span>Paid to you</span>
           <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ffb547;margin-right:6px;vertical-align:middle;"></span>Bills</span></div>`)}
@@ -7659,12 +6711,12 @@ function renderCashflow(){
         <div style="display:flex;justify-content:space-between;padding:10px 0 0;font-size:13px;"><span style="color:var(--bone-dim);">Bills this ${escapeHtml(fy.label)}</span><span class="mono" style="color:var(--gold);">${fmtReporting(fyBills)}</span></div>
         <div style="font-size:11.5px;color:var(--bone-mute);margin-top:10px;line-height:1.45;">Expense refunds and loans usually aren’t taxable income. Check with an accountant for your situation.</div>`)}
     </div>
-    <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">${renderBudgetsCard()}${anaCard('Where it goes',`Bills by type this ${escapeHtml(fy.label)}`,anaBars(btRows,{empty:'No bills logged this year.'}))}</div>
+    <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">${renderBudgetsCard()}${anaCard('Where it goes','',anaBars(btRows,{empty:'No bills logged this year.'}))}</div>
     <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">
-      ${anaCard('Where it comes from',`Paid to you by each business this ${escapeHtml(fy.label)}`,anaBars(srcRows,{empty:'Nothing paid to you yet this year. Use Move money when you take money out of a business.'}))}
-      ${anaCard('Your savings rate','Paid to you minus bills, last 6 months',lastMonths(6).map(x=>{const i=sumMoves(inMoves.filter(m=>monthKey(m.date)===x.k),'to'),o=sumBills(bills.filter(b=>b.date&&monthKey(b.date)===x.k));const r=i>0?Math.round((i-o)/i*100):null;return `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${x.label}</span><span class="mono" style="color:${r===null?'var(--bone-mute)':r>=20?'var(--jade)':r>=0?'var(--gold)':'var(--rust)'};">${r===null?'—':r+'%'}</span></div>`}).join(''))}
+      ${anaCard('Where it comes from','',anaBars(srcRows,{empty:'Nothing paid to you yet this year. Use Move money when you take money out of a business.'}))}
+      ${anaCard('Your savings rate','',lastMonths(6).map(x=>{const i=sumMoves(inMoves.filter(m=>monthKey(m.date)===x.k),'to'),o=sumBills(bills.filter(b=>b.date&&monthKey(b.date)===x.k));const r=i>0?Math.round((i-o)/i*100):null;return `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${x.label}</span><span class="mono" style="color:${r===null?'var(--bone-mute)':r>=20?'var(--jade)':r>=0?'var(--gold)':'var(--rust)'};">${r===null?'—':r+'%'}</span></div>`}).join(''))}
     </div>
-    ${anaCard('All money moves','Between you and your businesses',all.length?all.slice(0,30).map(m=>moveRowHtml(m,'personal')).join(''):`<div style="font-size:13px;color:var(--bone-dim);">No moves yet. <a href="#" onclick="openMoveModal(null,{to:'personal'});return false;" style="color:var(--ember);">Record the first one</a>.</div>`)}
+    ${anaCard('All money moves','',all.length?all.slice(0,30).map(m=>moveRowHtml(m,'personal')).join(''):`<div style="font-size:13px;color:var(--bone-dim);">No moves yet. <a href="#" onclick="openMoveModal(null,{to:'personal'});return false;" style="color:var(--ember);">Record the first one</a>.</div>`)}
   </div>`;
 }
 
@@ -7763,8 +6815,7 @@ function renderCashOutlookCard(pid){
   else runway={txt:'—',col:'var(--bone)',sub:'needs a few months of ledger history'};
   return `<div class="card" style="padding:22px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
-      <div><div class="serif" style="font-size:18px;font-weight:500;">Cash outlook</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-top:2px;">Next 90 days from repeating entries, unpaid invoices and bills due</div></div>
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Cash outlook</div></div>
     </div>
     ${!hasAcct?`<div style="font-size:13px;color:var(--bone-dim);line-height:1.5;">Add this business’s bank or cash account on the <a href="#" onclick="navigate('balance','${pid}');return false;" style="color:var(--ember);">Balance sheet</a> to see runway and a cash forecast.</div>`:`
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
@@ -7792,7 +6843,7 @@ function renderCmdYou(ctx){
   return `<div class="draggable-section card" data-section-id="you" style="padding:22px;margin-bottom:16px;">
     <div class="drag-handle" title="Drag to reorder">⋮⋮</div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px;flex-wrap:wrap;">
-      <div><div class="serif" style="font-size:18px;font-weight:500;">Your month</div><div style="font-size:12px;color:var(--bone-mute);margin-top:2px;">What your businesses paid you against your bills</div></div>
+      <div><div class="serif" style="font-size:18px;font-weight:500;">Your month</div></div>
       <button class="btn btn-ghost btn-sm" onclick="navigate('cashflow')">Cash flow ${icon('chevron',13)}</button>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px;">
@@ -8003,6 +7054,13 @@ function navigate(view,profileId=null){
   window.scrollTo(0,0);
 }
 function renderView(){
+  rememberTab();
+  const html=renderPage(),tabs=sectionTabsHtml();
+  if(!tabs)return html;
+  const m=html.match(/^\s*<div class="page"[^>]*>/);
+  return m?m[0]+tabs+html.slice(m[0].length):`<div class="page" style="padding-bottom:0;">${tabs}</div>`+html;
+}
+function renderPage(){
   switch(state.view){
     case'today':return renderToday();
     case'calendar':return renderCalendar();
@@ -8032,57 +7090,183 @@ function renderView(){
 
 // ---------- sidebar (override) ----------
 function renderSidebar(){
-  const profiles=store.get('profiles:list',[]);
-  const live=profiles.filter(p=>!p.archived);
-  const activeProfile=state.profileId?store.get(`profile:${state.profileId}:meta`):null;
-  const inProfile=!!activeProfile&&!PERSONAL_VIEWS.includes(state.view);
-  const S=getSections();
-  const navBtn=(view,label,iconName)=>`<div class="nav-item ${state.view===view?'active':''}" onclick="navigate('${view}')">${icon(iconName,15)}<span>${label}</span></div>`;
-  const profBtn=(view,label,iconName)=>`<div class="nav-item ${state.view===view?'active':''}" onclick="navigate('${view}','${state.profileId}')">${icon(iconName,15)}<span>${label}</span></div>`;
-  const group=t=>`<div class="label" style="padding:0 12px;margin:20px 0 6px;">${t}</div>`;
-  const life=[S.tasks?navBtn('tasks','Tasks','checkSquare'):'',S.goals?navBtn('goals','Goals','flag'):'',S.people?navBtn('people','People','users'):'',S.renewals?navBtn('renewals','Renewals','passport'):'',S.checkin?navBtn('checkin','Check-in','smile'):''].join('');
-  const money=[S.money?navBtn('cashflow','Cash flow','flow'):'',S.money?navBtn('bills','Bills','receipt'):'',S.money?navBtn('personalBalance','Net worth','wallet'):''].join('');
-  const body=[S.routine?navBtn('routine','Habits','calendar'):'',S.gym?navBtn('daily','Gym log','dumbbell'):'',S.running?navBtn('running','Running','run'):''].join('');
-  const personal=(life?group('Life')+life:'')+(money?group('Money')+money:'')+(body?group('Health & habits')+body:'');
+  const secs=navSections(),cur=currentSection(),inBiz=inBusiness();
+  const live=store.get('profiles:list',[]).filter(p=>!p.archived);
+  const item=sec=>`<div class="nav-item ${cur===sec.id&&!(sec.id==='biz'&&inBiz)?'active':''} ${sec.id==='biz'&&inBiz?'parent':''}" onclick="goSection('${sec.id}')">${icon(sec.icon,15)}<span>${sec.label}</span></div>`;
+  const bizList=live.length?`<div class="nav-sub">${live.slice(0,8).map(p=>`<div class="nav-item nav-biz ${inBiz&&state.profileId===p.id?'active':''}" onclick="navigate('dashboard','${p.id}')"><span class="dot" style="background:${p.color};box-shadow:0 0 8px ${p.color};"></span><span class="nm">${escapeHtml(p.name)}</span></div>`).join('')}${live.length>8?`<div class="nav-item nav-biz" onclick="navigate('profiles')"><span class="nm">+${live.length-8} more</span></div>`:''}</div>`:'';
   return `
     <div style="padding:0 6px 16px;display:flex;align-items:center;gap:11px;">
       ${atlasMark(34)}
       <div style="min-width:0;">
         <div class="serif" style="font-size:19px;font-weight:600;line-height:1;letter-spacing:-0.02em;">Atlas</div>
-        <div style="font-size:11px;color:var(--bone-mute);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${userName()?escapeHtml(userName())+' · ':''}${PHONE?'synced with '+escapeHtml(PHONE.state.mac||'your Mac'):DESKTOP?`saved on this ${MACHINE}`:'browser mode'}</div>
+        <div style="font-size:11px;color:var(--bone-mute);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${userName()?escapeHtml(userName())+' · ':''}${PHONE?'synced with your computer':DESKTOP?`saved on this ${MACHINE}`:'browser mode'}</div>
       </div>
     </div>
-    <div style="display:flex;gap:6px;margin-bottom:6px;">
-      <button class="nav-item" onclick="openGlobalSearch()" style="flex:1;background:var(--ink-3);border:1px solid var(--line);justify-content:flex-start;color:var(--bone-mute);min-width:0;">
-        ${icon('search',14)}<span style="flex:1;text-align:left;">Search</span><kbd style="background:transparent;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--bone-mute);">${IS_MAC?'⌘':'Ctrl '}K</kbd>
-      </button>
-    </div>
-    <button class="btn btn-primary" onclick="openMoveModal()" style="width:100%;justify-content:center;margin-bottom:4px;">${icon('transfer',14)} Move money</button>
-    ${group('Overview')}
-    ${navBtn('today','Today','sun')}
-    ${navBtn('calendar','Calendar','calendar')}
-    ${navBtn('command','Command Centre','dashboard')}
-    ${navBtn('profiles','Businesses','building')}
-    ${personal}
-    ${inProfile?(()=>{
-      const modules=getProfileModules(activeProfile);
-      return `<div class="label" style="padding:0 12px;margin:20px 0 6px;display:flex;align-items:center;gap:8px;"><span style="width:8px;height:8px;border-radius:50%;background:${activeProfile.color};box-shadow:0 0 8px ${activeProfile.color};"></span>${escapeHtml(activeProfile.name)}${activeProfile.archived?' · archived':''}</div>
-      ${profBtn('dashboard','Dashboard','dashboard')}
-      ${modules.includes('contacts')?profBtn('contacts','Contacts','users'):''}
-      ${modules.includes('inventory')?profBtn('inventory','Inventory','package'):''}
-      ${modules.includes('analytics')?profBtn('analytics','Analytics','chart'):''}
-      ${profBtn('transactions','Ledger','dollar')}
-      ${profBtn('balance','Balance sheet','wallet')}`;
-    })():''}
-    ${live.length>0&&!inProfile?`${group('Businesses')}
-      ${live.slice(0,8).map(p=>`<div class="nav-item" onclick="navigate('dashboard','${p.id}')"><span style="width:8px;height:8px;border-radius:50%;background:${p.color};box-shadow:0 0 8px ${p.color};flex-shrink:0;margin:0 3px;"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span></div>`).join('')}`:''}
+    <button class="nav-item nav-search" onclick="openGlobalSearch()">
+      ${icon('search',14)}<span style="flex:1;text-align:left;">Search</span><kbd>${IS_MAC?'⌘':'Ctrl '}K</kbd>
+    </button>
+    <div class="nav-secs">${secs.map(sec=>item(sec)+(sec.id==='biz'?bizList:'')).join('')}</div>
     <div style="margin-top:auto;padding-top:18px;">
-      ${navBtn('settings','Settings & data','settings')}
-      <div style="padding:12px 12px 0;font-size:11.5px;color:var(--bone-mute);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <span>${new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</span>
+      ${`<div class="nav-item ${state.view==='settings'?'active':''}" onclick="navigate('settings')">${icon('settings',15)}<span>Settings & data</span></div>`}
+      <div class="nav-foot">
+        <span id="save-slot">${saveStatusHtml()}</span>
         <button class="btn btn-ghost btn-sm" onclick="toggleTheme()" title="Switch light / dark" style="padding:5px 8px;">${getTheme()==='light'?'Dark':'Light'}</button>
       </div>
     </div>`;
+}
+
+// ---------- Help: what each page does, kept out of the pages themselves ----------
+const HELP={
+  today:{title:'Today',points:[
+    'Your top 3 are the tasks you star. Aim for three things that would make the day a win.',
+    'Needs attention collects anything overdue or due soon: unpaid invoices, follow-ups, bills, renewals and birthdays.',
+    'Your day is a timeline. Click a time to add a task, or drag a task onto it. Drag a block’s bottom edge to change its length.',
+    'Check-in: rate energy, mood and sleep from 1 (low) to 5 (great) and add a line about the day. See trends shows how it changes.',
+    'Quick add captures a task, note, money entry, bill or money move. On a computer it also opens with {mod}+Shift+Space.']},
+  calendar:{title:'Calendar',points:[
+    'Everything with a date from every part of Atlas in one place: tasks, bills, invoices due, renewals, birthdays and contact follow-ups.',
+    'Switch between month and week, and click a day to see or add what’s on it.']},
+  command:{title:'Money overview',points:[
+    'Net worth is everything you own minus everything you owe, across your personal money and every business you include.',
+    'The ring shows where that net worth sits: you personally, and each business, after its debts. Anything that owes more than it owns is left out of the ring.',
+    'Revenue and Net use the period you pick. Worth is always today’s position.',
+    'Your month compares what your businesses paid you with your bills.',
+    'Use Include to leave a business out of the totals. Drag a section by its handle to reorder the page.']},
+  cashflow:{title:'Cash flow',points:[
+    'What your businesses pay you, against what you spend on bills.',
+    'Money paid to you comes from Move money (drawings, dividends, salary). Record those whenever you pay yourself.',
+    'Savings rate is what you were paid minus bills, as a share of what you were paid.']},
+  bills:{title:'Bills',points:[
+    'Log each bill with the account it was paid from. That account’s balance on Net worth goes down to match.',
+    'Tick Repeats every month for rent, subscriptions and the like. Atlas adds next month’s automatically on its date.',
+    'The calendar on this page also shows repeats that are coming up this month.']},
+  personalBalance:{title:'Net worth',points:[
+    'Add what you own (assets) and what you owe (liabilities). Net worth is the difference.',
+    'Atlas saves a snapshot each month. Use Snapshot to save one now. The chart appears once there are two.',
+    'Amounts in other currencies are converted at the rates in Settings.']},
+  move:{title:'Move money',points:[
+    'Use it whenever money goes between you and a business, or between businesses: drawings, dividends, salary, loans and transfers.',
+    'These change cash, not profit, so they don’t show as a business cost.',
+    'Each move updates the cash accounts on both sides, so both balance sheets stay right.']},
+  tasks:{title:'Tasks',points:[
+    'Type naturally, e.g. “Gym tomorrow 7am 1h”, and Atlas picks out the date, time and length.',
+    'Star up to three tasks to make them today’s top 3.',
+    'The day plan shows tasks with a time. Click an hour to add one there.']},
+  goals:{title:'Goals',points:['Set a goal, break it into a few milestones and tick them off as you go.','Finished goals move to Achieved, at the bottom of the page.']},
+  people:{title:'People',points:['Add the people you want to stay close to, how often to be in touch and their birthday.','Anyone overdue for a message or call, and birthdays in the next 60 days, appear here and on Today.']},
+  renewals:{title:'Renewals',points:['Track anything that expires: passport, insurance, licences, memberships.','Each one appears on Today when it’s within its reminder window (30 days before, unless you change it). Mark it Renewed once it’s done.']},
+  checkin:{title:'Check-in',points:['Rate energy, mood and sleep from 1 (low) to 5 (great) each day, with an optional note.','Last 7 days shows averages and your streak; Last 30 days shows the trend; Journal keeps your notes, newest first.']},
+  routine:{title:'Habits',points:['Tick off what you do each day, from chores to self-care, and build streaks.','Add, rename or hide habits. Hidden ones keep their history.']},
+  daily:{title:'Gym log',points:['Click any day to log or edit a session.','Weight is stored in kg and shown in kg or lb; switch any time. Set a target weight to see how far you have to go.']},
+  running:{title:'Running',points:['Log distance and duration; pace is worked out for you.','The chart shows kilometres run per day over the last 30 days.']},
+  profiles:{title:'Businesses',points:[
+    'Each business gets its own dashboard, ledger and balance sheet, plus analytics that fit how it makes money.',
+    'Turn on Contacts for a sales pipeline or Inventory for products and stock, in each business’s settings.',
+    'Archive a business you’ve stopped to keep its history without it cluttering the app.']},
+  dashboard:{title:'Business dashboard',points:[
+    'A summary of the business: revenue, profit, pipeline or stock, goals and tax.',
+    'Set aside for tax is a rough guide based on the tax rate you set, not tax advice.',
+    'Cash outlook projects the next 90 days from repeating entries, unpaid invoices and bills due.']},
+  contacts:{title:'Contacts',points:[
+    'Your pipeline. Move each contact through the stages as you work them.',
+    'Contacted means a call was attempted. Connected means you spoke to the lead.',
+    'Give a contact a next action date and it appears on Today when it’s due.',
+    'Import a CSV: Atlas matches the columns by name and skips duplicates.']},
+  inventory:{title:'Inventory',points:[
+    'Use Sell to record a sale, so each sale is tied to a product and its cost.',
+    'Restocking turns cash into stock. It only becomes a cost when the item sells or is written off.',
+    'Stock losses (lost, damaged, written off) count as a cost in the Ledger.',
+    'Running out estimates days of stock left at the last 30 days’ sales rate.']},
+  analytics:{title:'Analytics',points:['Metrics are chosen to suit the type of business. Customise adds, removes or reorders them.','Every figure uses the period you pick, compared with the period before.']},
+  transactions:{title:'Ledger',points:[
+    'Every amount in and out of the business, and profit by category.',
+    'Mark revenue as unpaid with a due date to track invoices; overdue ones appear on Today.',
+    'Choose the account money was paid into or from, and the Balance sheet stays up to date.',
+    'Money moved lists drawings, dividends, loans and transfers. They change cash, not profit.']},
+  balance:{title:'Balance sheet',points:['What the business owns and owes, and its net position.','Bank and cash accounts update automatically from the Ledger and Move money.']},
+  settings:{title:'Settings & data',points:[
+    'Atlas saves every change to a file on this computer within a second, and keeps a dated backup each day for 60 days.',
+    'Export makes a full copy you can keep anywhere. Import restores it on a new computer.',
+    'Sections lets you hide parts of Atlas you don’t use. Hidden sections keep their data.']}
+};
+function helpKey(){if(state.view==='settings')return 'settings';return HELP[state.view]?state.view:null}
+function helpBody(h){return `<ul class="help-list">${h.points.map(p=>`<li>${escapeHtml(p.replace('{mod}',IS_MAC?'⌘':'Ctrl'))}</li>`).join('')}</ul>`}
+function openHelp(key){
+  const h=HELP[key||helpKey()];if(!h)return;
+  showCustomModal(`<div class="serif" style="font-size:22px;margin-bottom:14px;">${escapeHtml(h.title)}</div>${helpBody(h)}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" onclick="closeModal();navigate('settings');setTimeout(()=>document.getElementById('help-guide')?.scrollIntoView({block:'start'}),80)">All guides</button>
+      <button class="btn btn-primary btn-sm" onclick="closeModal()">Got it</button></div>`);
+}
+function helpButtonHtml(){return helpKey()?`<button type="button" class="sec-help" onclick="openHelp()" title="How this page works" aria-label="Help">?</button>`:''}
+function helpGuideCard(){
+  const groups=[['Today',['today','calendar']],['Money',['command','cashflow','bills','personalBalance','move']],['Life',['tasks','goals','people','renewals','checkin']],['Health',['routine','daily','running']],['Businesses',['profiles','dashboard','contacts','inventory','analytics','transactions','balance']],['Atlas',['settings']]];
+  return `<div class="card" id="help-guide" style="padding:22px;margin-bottom:16px;">
+    <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:12px;">Help & guide</div>
+    ${groups.map(([g,keys])=>`<div class="label" style="margin:14px 0 6px;">${g}</div>${keys.map(k=>`<details class="help-item"><summary>${escapeHtml(HELP[k].title)}</summary>${helpBody(HELP[k])}</details>`).join('')}`).join('')}
+  </div>`;
+}
+
+// ---------- navigation: five sections, each page is a tab inside one ----------
+const BIZ_VIEWS=['dashboard','contacts','inventory','analytics','transactions','balance'];
+const LAST_TAB={};
+function navSections(){
+  const S=getSections(),on=k=>S[k]!==false;
+  const secs=[
+    {id:'today',label:'Today',icon:'sun',tabs:[['today','Today'],['calendar','Calendar']]},
+    {id:'money',label:'Money',icon:'wallet',tabs:[['command','Overview'],on('money')&&['cashflow','Cash flow'],on('money')&&['bills','Bills'],on('money')&&['personalBalance','Net worth']]},
+    {id:'life',label:'Life',icon:'checkSquare',tabs:[on('tasks')&&['tasks','Tasks'],on('goals')&&['goals','Goals'],on('people')&&['people','People'],on('renewals')&&['renewals','Renewals'],on('checkin')&&['checkin','Check-in']]},
+    {id:'health',label:'Health',icon:'heart',tabs:[on('routine')&&['routine','Habits'],on('gym')&&['daily','Gym log'],on('running')&&['running','Running']]},
+    {id:'biz',label:'Businesses',icon:'building',tabs:[['profiles','All businesses']]}
+  ];
+  secs.forEach(x=>x.tabs=x.tabs.filter(Boolean));
+  // the phone's bottom bar has room for four sections, so Health's pages join Life there
+  if(PHONE&&!TABLET){const h=secs.find(x=>x.id==='health');secs.find(x=>x.id==='life').tabs.push(...h.tabs);h.tabs=[]}
+  return secs.filter(x=>x.tabs.length);
+}
+function inBusiness(){return !!state.profileId&&BIZ_VIEWS.includes(state.view)&&!!store.get(`profile:${state.profileId}:meta`)}
+function currentSection(){
+  if(state.view==='settings')return 'settings';
+  if(inBusiness()||state.view==='profiles')return 'biz';
+  const sec=navSections().find(x=>x.tabs.some(t=>t[0]===state.view));
+  return sec?sec.id:'today';
+}
+function bizTabs(meta){
+  const m=getProfileModules(meta);
+  return [['dashboard','Dashboard'],m.includes('contacts')&&['contacts','Contacts'],m.includes('inventory')&&['inventory','Inventory'],m.includes('analytics')&&['analytics','Analytics'],['transactions','Ledger'],['balance','Balance sheet']].filter(Boolean);
+}
+// the tabs of wherever you are now, as navigate() arguments
+function currentTabList(){
+  if(inBusiness()){const meta=store.get(`profile:${state.profileId}:meta`);return bizTabs(meta).map(([v])=>[v,meta.id])}
+  const sec=navSections().find(x=>x.id===currentSection());
+  return sec?sec.tabs.map(([v])=>[v,null]):[];
+}
+function rememberTab(){const sec=currentSection();if(sec!=='settings')LAST_TAB[sec]={view:state.view,pid:inBusiness()?state.profileId:null}}
+// a section opens on the tab you last used in it
+function goSection(id){
+  const sec=navSections().find(x=>x.id===id);if(!sec)return;
+  const last=LAST_TAB[id];
+  if(id==='biz'&&last&&last.pid&&store.get(`profile:${last.pid}:meta`)&&!(inBusiness()&&state.profileId===last.pid)){navigate(last.view,last.pid);return}
+  if(id==='biz'&&inBusiness()){navigate('profiles');return}
+  navigate(last&&!last.pid&&sec.tabs.some(t=>t[0]===last.view)?last.view:sec.tabs[0][0]);
+}
+function swipeTab(dir){
+  const list=currentTabList();const i=list.findIndex(([v])=>v===state.view);
+  const nx=list[i+dir];if(i<0||!nx)return;navigate(nx[0],nx[1]);
+}
+function sectionTabsHtml(){
+  const tab=(label,act,on)=>`<button type="button" class="sec-tab ${on?'on':''}" onclick="${act}">${label}</button>`;
+  if(state.view==='settings')return PHONE&&!TABLET?'':`<nav class="sec-tabs only-help">${helpButtonHtml()}</nav>`;
+  if(inBusiness()){
+    const meta=store.get(`profile:${state.profileId}:meta`);
+    return `<nav class="sec-tabs" aria-label="${escAttr(meta.name)}">
+      <button type="button" class="sec-tab sec-back" onclick="navigate('profiles')" title="All businesses">${icon('chevron',13)}<span>All</span></button>
+      <span class="sec-biz"><span class="dot" style="background:${meta.color};box-shadow:0 0 8px ${meta.color};"></span>${escapeHtml(meta.name)}</span>
+      ${bizTabs(meta).map(([v,l])=>tab(l,`navigate('${v}','${meta.id}')`,state.view===v)).join('')}${helpButtonHtml()}</nav>`;
+  }
+  const sec=navSections().find(x=>x.id===currentSection());
+  if(!sec||sec.tabs.length<2)return helpKey()&&!(PHONE&&!TABLET)?`<nav class="sec-tabs only-help">${helpButtonHtml()}</nav>`:'';
+  return `<nav class="sec-tabs" aria-label="${escAttr(sec.label)}">${sec.tabs.map(([v,l])=>tab(l,`navigate('${v}')`,state.view===v)).join('')}${helpButtonHtml()}</nav>`;
 }
 
 // ---------- Command Centre header & quick actions ----------
@@ -8092,7 +7276,6 @@ function cmdHeaderHtml(fx){
     <div>
       <div class="label" style="margin-bottom:6px;">${greeting()}${n?', '+escapeHtml(n.split(' ')[0]):''} · ${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</div>
       <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Command Centre</h1>
-      <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">Everything across your businesses and personal money, in ${escapeHtml(fx.reporting)}.</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn" onclick="quickLog()">${icon('plus',14)} Log money in/out</button>
@@ -8148,7 +7331,7 @@ function renderProfiles(){
     ${live.length===0?`<div class="card" style="padding:56px;text-align:center;">
       <div style="display:flex;justify-content:center;margin-bottom:16px;">${atlasMark(56)}</div>
       <div class="serif" style="font-size:22px;margin-bottom:6px;">Add your first business</div>
-      <div style="color:var(--bone-dim);font-size:14px;margin:0 auto 20px;max-width:46ch;line-height:1.55;">Each business gets its own dashboard, ledger and balance sheet, with analytics that fit how it makes money.</div>
+      
       <button class="btn btn-primary" onclick="openNewProfile()">${icon('plus',15)} New business</button>
     </div>`:`<div class="stagger" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;">${live.map(card).join('')}</div>`}
     ${arch.length?`<details style="margin-top:24px;"><summary style="cursor:pointer;font-size:13px;color:var(--bone-dim);">${icon('archive',13)} Archived (${arch.length}) — kept for your records, left out of totals</summary>
@@ -8254,7 +7437,7 @@ function setProfileArchived(id,archived){
 // ---------- Settings additions ----------
 function renderSettingsExtras(){
   const u=store.get('settings:user',{})||{};const S=getSections();
-  return `${typeof renderPhoneSyncCard==='function'?renderPhoneSyncCard():''}<div class="card" style="padding:22px;margin-bottom:16px;">
+  return `${typeof renderUpdateCard==='function'?renderUpdateCard():''}${typeof renderPhoneSyncCard==='function'?renderPhoneSyncCard():''}<div class="card" style="padding:22px;margin-bottom:16px;">
     <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">You</div>
     <div style="font-size:13px;color:var(--bone-dim);margin-bottom:12px;">Used for the greeting on the Command Centre. Stays on this ${MACHINE}.</div>
     <input class="field" style="max-width:340px;" placeholder="Your name" value="${escAttr(u.name||'')}" onchange="store.set('settings:user',{...(store.get('settings:user',{})||{}),name:this.value.trim()});render()">
@@ -8537,7 +7720,7 @@ function renderGoals(){
   const gs=lget('goals');const active=gs.filter(g=>g.status!=='done'),done=gs.filter(g=>g.status==='done');
   const byArea={};active.forEach(g=>{byArea[g.area]=(byArea[g.area]||0)+1});
   return `<div class="page" style="max-width:1200px;">
-    ${hdr('Life','Goals',active.length?`${active.length} in progress · ${done.length} achieved`:'Decide what you’re working towards.',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} New goal</button>`)}
+    ${hdr('Life','Goals',active.length?`${active.length} in progress · ${done.length} achieved`:'',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} New goal</button>`)}
     ${active.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">${GOAL_AREAS.filter(a=>byArea[a]).map(a=>`<span class="chip" style="background:var(--ink-3);border:1px solid var(--line);color:var(--bone-dim);"><span style="width:7px;height:7px;border-radius:50%;background:${GOAL_COLORS[a]};"></span>${a} · ${byArea[a]}</span>`).join('')}</div>
       <div class="stagger" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;">${active.map(g=>goalCard(g)).join('')}</div>`
     :emptyBox('A goal with a few milestones beats a vague wish. Try one for health, one for money and one for the people in your life.',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} Set your first goal</button>`)}
@@ -8660,10 +7843,10 @@ function renderPeople(){
     </div>
   </div>`};
   return `<div class="page" style="max-width:1200px;">
-    ${hdr('Life','People',ps.length?`${ps.length} people · ${due.length?`<span style="color:var(--gold);">${due.length} to reach out to</span>`:'all caught up'}`:'The relationships that matter, kept warm.',`<button class="btn btn-primary" onclick="openPersonModal()">${icon('plus',14)} Add person</button>`)}
+    ${hdr('Life','People',ps.length?`${ps.length} people · ${due.length?`<span style="color:var(--gold);">${due.length} to reach out to</span>`:'all caught up'}`:'',`<button class="btn btn-primary" onclick="openPersonModal()">${icon('plus',14)} Add person</button>`)}
     ${ps.length?`<div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">
       ${anaCard('Reach out','Overdue for a message or call',due.length?due.slice(0,6).map(({p,t})=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span>${escapeHtml(p.name)} <span style="color:var(--bone-mute);">· ${t.days===null?'never logged':t.days+' days'}</span></span><button class="btn btn-ghost btn-sm" onclick="markContacted('${p.id}')">${icon('check',12)} Done</button></div>`).join(''):'<div style="font-size:13px;color:var(--bone-dim);">Everyone’s caught up.</div>')}
-      ${anaCard('Birthdays coming up','Next 60 days',bdays.filter(x=>x.b.days<=60).length?bdays.filter(x=>x.b.days<=60).slice(0,6).map(({p,b})=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span>${escapeHtml(p.name)}${b.age?` <span style="color:var(--bone-mute);">turns ${b.age}</span>`:''}</span><span class="mono" style="color:${b.days<=7?'var(--gold)':'var(--bone-dim)'};">${b.days===0?'today':fmtShortDate(b.date)}</span></div>`).join(''):'<div style="font-size:13px;color:var(--bone-dim);">None in the next two months.</div>')}
+      ${anaCard('Birthdays coming up','',bdays.filter(x=>x.b.days<=60).length?bdays.filter(x=>x.b.days<=60).slice(0,6).map(({p,b})=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span>${escapeHtml(p.name)}${b.age?` <span style="color:var(--bone-mute);">turns ${b.age}</span>`:''}</span><span class="mono" style="color:${b.days<=7?'var(--gold)':'var(--bone-dim)'};">${b.days===0?'today':fmtShortDate(b.date)}</span></div>`).join(''):'<div style="font-size:13px;color:var(--bone-dim);">None in the next two months.</div>')}
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;">${ps.sort((a,b)=>a.name.localeCompare(b.name)).map(card).join('')}</div>`
     :emptyBox('Add family, close friends and the people who help your career. Atlas reminds you of birthdays and nudges you when it’s been too long.',`<button class="btn btn-primary" onclick="openPersonModal()">${icon('plus',14)} Add someone</button>`)}
@@ -8729,13 +7912,13 @@ function renderCheckin(){
   const entries=lget('checkins').filter(c=>c.note||c.energy).sort((a,b)=>b.date.localeCompare(a.date));
   const avg=k=>{const v=checkinAvg(k,7);return v?v.toFixed(1):'—'};
   return `<div class="page" style="max-width:1100px;">
-    ${hdr('Life','Check-in & journal','Ten seconds a day. Over weeks it shows what lifts you and what drains you.')}
+    ${hdr('Life','Check-in & journal','')}
     <div class="stagger grid-2 grid-mobile-1" style="margin-bottom:16px;">
       ${anaCard(`Today · ${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}`,'Tap a score for each',checkinWidget())}
-      ${anaCard('Last 7 days','Averages and your streak',`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">${CHECK_DIMS.map(([k,l,c])=>`<div><div class="label">${l}</div><div class="serif mono" style="font-size:24px;color:${c};margin-top:4px;">${avg(k)}</div></div>`).join('')}<div><div class="label">Streak</div><div class="serif mono" style="font-size:24px;margin-top:4px;">${checkinStreak()}<span style="font-size:13px;color:var(--bone-mute);"> days</span></div></div></div>`)}
+      ${anaCard('Last 7 days','',`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">${CHECK_DIMS.map(([k,l,c])=>`<div><div class="label">${l}</div><div class="serif mono" style="font-size:24px;color:${c};margin-top:4px;">${avg(k)}</div></div>`).join('')}<div><div class="label">Streak</div><div class="serif mono" style="font-size:24px;margin-top:4px;">${checkinStreak()}<span style="font-size:13px;color:var(--bone-mute);"> days</span></div></div></div>`)}
     </div>
-    ${anaCard('Last 30 days','How you’ve been feeling',checkinTrend(30),'margin-bottom:16px;')}
-    ${anaCard('Journal','Your notes, newest first',entries.length?entries.slice(0,40).map(c=>`<div style="padding:10px 0;border-bottom:1px solid var(--line);"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--bone-mute);"><span>${fmtDate(c.date)}</span><span style="display:flex;align-items:center;gap:10px;"><span class="mono">${CHECK_DIMS.map(([k,l])=>c[k]?`${l}&nbsp;${c[k]}`:'').filter(Boolean).join(' · ')}</span><button type="button" class="btn btn-ghost" style="padding:2px 6px;" title="Delete entry" onclick="deleteCheckin('${c.id}')">${icon('x',12)}</button></span></div>${c.note?`<div style="font-size:13.5px;margin-top:4px;line-height:1.5;">${escapeHtml(c.note)}</div>`:''}</div>`).join(''):'<div style="font-size:13px;color:var(--bone-dim);">Your entries will appear here.</div>')}
+    ${anaCard('Last 30 days','',checkinTrend(30),'margin-bottom:16px;')}
+    ${anaCard('Journal','',entries.length?entries.slice(0,40).map(c=>`<div style="padding:10px 0;border-bottom:1px solid var(--line);"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--bone-mute);"><span>${fmtDate(c.date)}</span><span style="display:flex;align-items:center;gap:10px;"><span class="mono">${CHECK_DIMS.map(([k,l])=>c[k]?`${l}&nbsp;${c[k]}`:'').filter(Boolean).join(' · ')}</span><button type="button" class="btn btn-ghost" style="padding:2px 6px;" title="Delete entry" onclick="deleteCheckin('${c.id}')">${icon('x',12)}</button></span></div>${c.note?`<div style="font-size:13.5px;margin-top:4px;line-height:1.5;">${escapeHtml(c.note)}</div>`:''}</div>`).join(''):'<div style="font-size:13px;color:var(--bone-dim);">Your entries will appear here.</div>')}
   </div>`;
 }
 
@@ -8851,7 +8034,7 @@ function moneySnapshot(){
   const {inMoves,bills}=personalFlows();const mk=monthKey(new Date());
   const paid=sumMoves(inMoves.filter(m=>monthKey(m.date)===mk),'to'),billsM=sumBills(bills.filter(b=>b.date&&monthKey(b.date)===mk));
   const stat=(l,v,c,go)=>`<div style="cursor:pointer;" onclick="${go}"><div class="label">${l}</div><div class="serif mono" style="font-size:21px;margin-top:5px;color:${c};">${v}</div></div>`;
-  return anaCard('Money at a glance',`In ${escapeHtml(fx.reporting)}, across everything`,`<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+  return anaCard('Money at a glance','',`<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
     ${stat('Net worth',fmtReporting(assets-liab),'var(--bone)',"navigate('command')")}${stat('Cash & bank',fmtReporting(cash),'var(--ember)',"navigate('command')")}
     ${sectionOn('money')?stat('Paid to you · month',fmtReporting(paid),'var(--jade)',"navigate('cashflow')")+stat('Bills · month',fmtReporting(billsM),'var(--gold)',"navigate('bills')"):''}</div>`);
 }
@@ -8871,14 +8054,13 @@ function renderToday(){
         <h1 class="serif" style="font-size:38px;font-weight:500;margin:0;">${greeting()}${n?', '+escapeHtml(n.split(' ')[0]):''}</h1>
         <div style="color:var(--bone-dim);margin-top:8px;font-size:14px;">${urgent?`${urgent} thing${urgent===1?' needs':'s need'} you today.`:agenda.length||dueNow.length?'Nothing urgent. Here’s what’s coming up.':'You’re clear. Plan something worthwhile.'}</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn" onclick="openQuickCapture()" title="${PHONE?'':(IS_MAC?'⌘':'Ctrl')+'+Shift+Space from anywhere'}">${icon('bolt',14)} Quick add</button>
-        <button class="btn btn-primary" onclick="openMoveModal()">${icon('transfer',14)} Move money</button>
+        <button class="btn btn-primary" onclick="openQuickCapture()" title="${PHONE?'':(IS_MAC?'⌘':'Ctrl')+'+Shift+Space from anywhere'}">${icon('bolt',14)} Quick add</button>
       </div>
     </div>
     <div class="stagger grid-mobile-1" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start;">
       <div class="card" style="padding:22px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="serif" style="font-size:18px;font-weight:500;">Your top 3</div><span class="mono" style="font-size:12px;color:var(--bone-mute);">${top.length}/3</span></div>
-        <div style="font-size:12px;color:var(--bone-mute);margin-bottom:8px;">The three things that would make today a win. Star tasks to add them.</div>
+        
         ${top.map(x=>taskRow(x,{compact:true})).join('')}
         ${top.length<3?`<div style="display:flex;gap:8px;margin:10px 0 4px;"><input class="field" id="top-quick" placeholder="${top.length?'Add another…':'What matters most today?'}" onkeydown="if(event.key==='Enter')quickAddTask('top-quick',{top:true})"></div>`:''}
         ${dueNow.length?`<div class="label" style="margin:16px 0 2px;">Also due${B.overdue.length?` · <span style="color:var(--rust);">${B.overdue.length} overdue</span>`:''}</div>${dueNow.slice(0,6).map(x=>taskRow(x)).join('')}${dueNow.length>6?`<a href="#" onclick="navigate('tasks');return false;" style="font-size:12px;color:var(--ember);display:inline-block;margin-top:8px;">${dueNow.length-6} more in Tasks</a>`:''}`:''}
@@ -8889,7 +8071,7 @@ function renderToday(){
     <div class="stagger grid-mobile-1" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start;">
       ${sectionOn('checkin')?`<div class="card" style="padding:22px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="serif" style="font-size:18px;font-weight:500;">Check-in</div>${checked?`<span style="font-size:11.5px;color:var(--jade);">${icon('check',12)} done</span>`:''}</div>
-        <div style="font-size:12px;color:var(--bone-mute);margin-bottom:12px;">How are you today? 1 = low · 5 = great</div>
+        
         ${checkinWidget()}
         <div style="margin-top:10px;"><a href="#" onclick="navigate('checkin');return false;" style="font-size:12px;color:var(--ember);">See trends</a></div>
       </div>`:''}
@@ -8942,7 +8124,6 @@ function runReminders(){
     sent.ids.push(...fresh.map(d=>d.id));store.set('notify:sent',sent);
   }catch(e){console.error('reminders',e)}
 }
-function startReminders(){setTimeout(runReminders,4000);setInterval(runReminders,30*60*1000)}
 
 // ---------------- Passcode lock ----------------
 async function sha256(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -8990,7 +8171,7 @@ function openLockSetup(){
 function removeLock(){if(confirm('Turn off the passcode?')){store.del('settings:lock');render()}}
 function renderSettingsLife(){
   const ns=notifySettings();const c=lockCfg();
-  return `${PHONE?'':`<div class="card" style="padding:22px;margin-bottom:16px;">
+  return `${helpGuideCard()}${PHONE?'':`<div class="card" style="padding:22px;margin-bottom:16px;">
     <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Reminders & shortcuts</div>
     <div style="font-size:13px;color:var(--bone-dim);margin-bottom:14px;">Atlas sends a desktop notification for anything overdue or due today while it’s open — invoices, bills, renewals, birthdays, follow-ups and tasks.</div>
     <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;cursor:pointer;background:var(--ink-3);margin-bottom:10px;">
@@ -9303,7 +8484,7 @@ function calEvents(s,e){
     if(sectionOn('money')){
       store.get(`profile:${p.id}:balance`,[]).filter(b=>b.kind==='liability'&&b.dueDate).forEach(b=>add({id:'l'+b.id,date:b.dueDate,title:`${b.name} due · ${money(b.currency,b.amount)}`,sub:`${p.name} · owed`,cat:'money',act:`navigate('balance','${p.id}');setTimeout(()=>openBalanceModal('${p.id}','liability','${b.id}'),80)`}));
       const txs=store.get(`profile:${p.id}:transactions`,[]);
-      txs.filter(x=>x.type==='revenue'&&x.paid===false&&x.dueDate).forEach(x=>add({id:'r'+x.id,date:x.dueDate,title:`${x.dueDate<t?'Overdue: ':'Invoice due: '}${x.description||'payment'} · ${money(x.currency,x.amount)}`,sub:`${p.name} · waiting to be paid`,cat:'money',overdue:x.dueDate<t,act:`navigate('transactions','${p.id}');setTimeout(()=>openTxModal('${x.id}'),80)`}));
+      txs.filter(x=>x.paid===false&&x.dueDate).forEach(x=>add({id:'r'+x.id,date:x.dueDate,title:`${x.dueDate<t?'Overdue: ':x.type==='cost'?'Bill due: ':'Invoice due: '}${x.description||'payment'} · ${money(x.currency,x.amount)}`,sub:`${p.name} · waiting to be paid`,cat:'money',overdue:x.dueDate<t,act:`navigate('transactions','${p.id}');setTimeout(()=>openTxModal('${x.id}'),80)`}));
       txs.filter(x=>x.recurring==='monthly').forEach(x=>monthly(x.date,ds=>add({id:'rf'+x.id+ds,date:ds,title:`${x.description||(x.type==='revenue'?'Money in':'Money out')} · ${x.type==='revenue'?'+':'−'}${money(x.currency,x.amount)}`,sub:`${p.name} · expected (repeats monthly)`,cat:'money',planned:true,act:`navigate('transactions','${p.id}');setTimeout(()=>openTxModal('${x.id}'),80)`})));
     }
     store.get(`profile:${p.id}:contacts`,[]).filter(c=>c.nextActionDate&&!['Won','Lost','Closed - unreachable','Closed - Not interested'].includes(c.stage)).forEach(c=>
@@ -9335,7 +8516,7 @@ function renderCalendar(){
   return `<div class="page cal-page">
     <div class="header-row header-mobile">
       <div><div class="label" style="margin-bottom:6px;">Overview</div><h1 class="serif" style="font-size:38px;font-weight:500;margin:0;letter-spacing:-0.02em;">Calendar</h1>
-        <div style="font-size:14px;color:var(--bone-dim);margin-top:8px;">Everything with a date, from every part of Atlas.</div></div>
+        </div>
       <div style="display:flex;gap:8px;"><button class="btn btn-primary" onclick="calNew('${c.view==='month'||c.view==='agenda'?(c.date>=today()?c.date:today()):c.date}')">${icon('plus',14)} New</button></div>
     </div>
     <div class="card cal-card">
@@ -9645,13 +8826,13 @@ const W=[
  {id:'g.unpaid',g:'General',size:'kpi',label:'Unpaid invoices',r:c=>{const u=c.txsAll.filter(t=>t.type==='revenue'&&t.paid===false);const v=u.reduce((a,t)=>a+c.rep(t),0);const od=u.filter(t=>t.dueDate&&t.dueDate<today()).length;return anaKpi('Unpaid invoices',fmtReporting(v),{sub:`${u.length} open${od?` · ${od} overdue`:''}`,accent:od?'var(--rust)':'var(--gold)'})}},
  {id:'g.avgtx',g:'General',size:'kpi',label:'Average sale',r:c=>{const n=c.txs.filter(t=>t.type==='revenue').length;return anaKpi('Average sale',n?fmtReporting(c.F.rev/n):'—',{sub:`${n} sale${n===1?'':'s'}`})}},
  {id:'g.paidyou',g:'General',size:'kpi',label:'Paid to you',r:c=>{const v=getMoves().filter(m=>m.from===c.pid&&m.to==='personal'&&anaIn(m.date,c.R.from,c.R.to)).reduce((a,m)=>a+toReporting(m.amount,m.currency),0);return anaKpi('Paid to you',fmtReporting(v),{sub:'drawings, dividends, salary',accent:'var(--gold)'})}},
- {id:'g.revcost',g:'General',size:'full',label:'Revenue vs cost chart',r:c=>anaCard('Revenue vs cost','Money in and out over the period',anaRevCostChart(c.txs,c.range,c.rep))},
- {id:'g.trend',g:'General',size:'full',label:'12-month revenue trend',r:c=>anaCard('Revenue · last 12 months','Every month, all categories',renderAreaChart(monthsSeries(c,'revenue'),'#3fb4ff'))},
- {id:'g.nettrend',g:'General',size:'full',label:'12-month profit trend',r:c=>{const m=monthsSeries(c,'net');let run=0;return anaCard('Profit · last 12 months','Cumulative net profit',renderNetWorthChart(m.map(x=>({date:x.k+'-01',net:(run+=x.value)}))))}},
- {id:'g.revcat',g:'General',size:'half',label:'Revenue by category',r:c=>anaCard('Revenue by category','This period',anaBars(anaByCategory(c.txs,'revenue',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No revenue in this period.'}))},
- {id:'g.costcat',g:'General',size:'half',label:'Costs by category',r:c=>anaCard('Costs by category','This period',anaBars(anaByCategory(c.txs,'cost',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No costs in this period.'}))},
- {id:'g.weekday',g:'General',size:'half',label:'Best days of the week',r:c=>{const d=[0,0,0,0,0,0,0];c.txs.filter(t=>t.type==='revenue').forEach(t=>{d[(new Date(t.date+'T12:00:00').getDay()+6)%7]+=c.rep(t)});const L=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];return anaCard('Best days of the week','Revenue by weekday this period',anaBars(d.map((v,i)=>({label:L[i],value:v,right:fmtReporting(v),color:'var(--ember)'})).filter(x=>c.F.rev>0),{empty:'No revenue in this period.'}))}},
- {id:'g.biggest',g:'General',size:'half',label:'Largest entries',r:c=>{const top=[...c.txs].sort((a,b)=>c.rep(b)-c.rep(a)).slice(0,6);return anaCard('Largest entries','Biggest money in and out this period',top.length?top.map(t=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.description)}</span><span class="mono" style="color:${t.type==='revenue'?'var(--jade)':'var(--rust)'};">${t.type==='revenue'?'+':'−'}${fmtReporting(c.rep(t))}</span></div>`).join(''):empty('Nothing logged in this period.'))}},
+ {id:'g.revcost',g:'General',size:'full',label:'Revenue vs cost chart',r:c=>anaCard('Revenue vs cost','',anaRevCostChart(c.txs,c.range,c.rep))},
+ {id:'g.trend',g:'General',size:'full',label:'12-month revenue trend',r:c=>anaCard('Revenue · last 12 months','',renderAreaChart(monthsSeries(c,'revenue'),'#3fb4ff'))},
+ {id:'g.nettrend',g:'General',size:'full',label:'12-month profit trend',r:c=>{const m=monthsSeries(c,'net');let run=0;return anaCard('Profit · last 12 months','',renderNetWorthChart(m.map(x=>({date:x.k+'-01',net:(run+=x.value)}))))}},
+ {id:'g.revcat',g:'General',size:'half',label:'Revenue by category',r:c=>anaCard('Revenue by category','',anaBars(anaByCategory(c.txs,'revenue',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No revenue in this period.'}))},
+ {id:'g.costcat',g:'General',size:'half',label:'Costs by category',r:c=>anaCard('Costs by category','',anaBars(anaByCategory(c.txs,'cost',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No costs in this period.'}))},
+ {id:'g.weekday',g:'General',size:'half',label:'Best days of the week',r:c=>{const d=[0,0,0,0,0,0,0];c.txs.filter(t=>t.type==='revenue').forEach(t=>{d[(new Date(t.date+'T12:00:00').getDay()+6)%7]+=c.rep(t)});const L=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];return anaCard('Best days of the week','',anaBars(d.map((v,i)=>({label:L[i],value:v,right:fmtReporting(v),color:'var(--ember)'})).filter(x=>c.F.rev>0),{empty:'No revenue in this period.'}))}},
+ {id:'g.biggest',g:'General',size:'half',label:'Largest entries',r:c=>{const top=[...c.txs].sort((a,b)=>c.rep(b)-c.rep(a)).slice(0,6);return anaCard('Largest entries','',top.length?top.map(t=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.description)}</span><span class="mono" style="color:${t.type==='revenue'?'var(--jade)':'var(--rust)'};">${t.type==='revenue'?'+':'−'}${fmtReporting(c.rep(t))}</span></div>`).join(''):empty('Nothing logged in this period.'))}},
  {id:'g.outlook',g:'General',size:'half',label:'Cash outlook & runway',r:c=>renderCashOutlookCard(c.pid)},
  {id:'g.goals',g:'General',size:'half',label:'Goals & tax set-aside',r:c=>renderGoalsTaxCard(c.pid)},
  // Sales pipeline
@@ -9662,9 +8843,9 @@ const W=[
  {id:'p.deal',g:'Sales pipeline',needs:'contacts',size:'kpi',label:'Average deal value',r:c=>{const P=c.pipe();return anaKpi('Average won deal',P.avgDeal?fmtReporting(P.avgDeal):'—',{sub:'all-time, from deal values'})}},
  {id:'p.follow',g:'Sales pipeline',needs:'contacts',size:'kpi',label:'Follow-ups due',r:c=>{const P=c.pipe();return anaKpi('Follow-ups due',P.overdue,{sub:'next action today or earlier',accent:P.overdue?'var(--rust)':'var(--bone)'})}},
  {id:'p.revwin',g:'Sales pipeline',needs:'contacts',size:'kpi',label:'Revenue per win',r:c=>{const P=c.pipe();return anaKpi('Revenue per win',P.wonP?fmtReporting(c.F.rev/P.wonP):'—',{sub:'this period'})}},
- {id:'p.funnel',g:'Sales pipeline',needs:'contacts',size:'half',label:'Funnel',r:c=>{const P=c.pipe();const order=STAGES.filter(s=>!P.CLOSED.includes(s));const rows=order.map(s=>{const v=P.base.filter(x=>x.stage===s).length;return {label:s,value:v,right:`${v} · ${P.base.length?Math.round(v/P.base.length*100):0}%`,color:STAGE_COLORS[s]}});const closed=P.base.filter(x=>P.CLOSED.includes(x.stage)).length;return anaCard('Funnel',`Where this period’s ${P.many} are now`,anaBars(rows)+(closed?`<div style="font-size:12px;color:var(--bone-mute);">${closed} closed without a sale</div>`:''))}},
- {id:'p.sources',g:'Sales pipeline',needs:'contacts',size:'half',label:'Lead sources',r:c=>{const P=c.pipe();const s={};P.base.forEach(x=>{const k=x.source||'Unknown';s[k]=s[k]||{n:0,w:0};s[k].n++;if(x.stage==='Won')s[k].w++});const rows=Object.entries(s).sort((a,b)=>b[1].n-a[1].n).slice(0,8);return anaCard('Sources',`Which channels bring ${P.many} that convert`,rows.length?tbl(['Source',P.many,'Won','Conv.'],rows.map(([k,v])=>`<tr><td>${escapeHtml(k)}</td><td class="mono" style="text-align:right;">${v.n}</td><td class="mono" style="text-align:right;color:var(--jade);">${v.w}</td><td class="mono" style="text-align:right;">${v.n?Math.round(v.w/v.n*100):0}%</td></tr>`).join('')):empty('Set a source on your contacts to compare channels.'))}},
- {id:'p.stages',g:'Sales pipeline',needs:'contacts',size:'half',label:'Pipeline value by stage',r:c=>{const P=c.pipe();const rows=STAGES.filter(s=>!P.CLOSED.includes(s)&&s!=='Won').map(s=>{const v=P.open.filter(x=>x.stage===s).reduce((a,x)=>a+toReporting(+x.value||0,c.cur),0);return {label:s,value:v,right:fmtReporting(v),color:STAGE_COLORS[s]}}).filter(r=>r.value>0);return anaCard('Pipeline value by stage','Open deals, using deal values',anaBars(rows,{empty:'Add deal values to your contacts to see this.'}))}},
+ {id:'p.funnel',g:'Sales pipeline',needs:'contacts',size:'half',label:'Funnel',r:c=>{const P=c.pipe();const order=STAGES.filter(s=>!P.CLOSED.includes(s));const rows=order.map(s=>{const v=P.base.filter(x=>x.stage===s).length;return {label:s,value:v,right:`${v} · ${P.base.length?Math.round(v/P.base.length*100):0}%`,color:STAGE_COLORS[s]}});const closed=P.base.filter(x=>P.CLOSED.includes(x.stage)).length;return anaCard('Funnel','',anaBars(rows)+(closed?`<div style="font-size:12px;color:var(--bone-mute);">${closed} closed without a sale</div>`:''))}},
+ {id:'p.sources',g:'Sales pipeline',needs:'contacts',size:'half',label:'Lead sources',r:c=>{const P=c.pipe();const s={};P.base.forEach(x=>{const k=x.source||'Unknown';s[k]=s[k]||{n:0,w:0};s[k].n++;if(x.stage==='Won')s[k].w++});const rows=Object.entries(s).sort((a,b)=>b[1].n-a[1].n).slice(0,8);return anaCard('Sources','',rows.length?tbl(['Source',P.many,'Won','Conv.'],rows.map(([k,v])=>`<tr><td>${escapeHtml(k)}</td><td class="mono" style="text-align:right;">${v.n}</td><td class="mono" style="text-align:right;color:var(--jade);">${v.w}</td><td class="mono" style="text-align:right;">${v.n?Math.round(v.w/v.n*100):0}%</td></tr>`).join('')):empty('Set a source on your contacts to compare channels.'))}},
+ {id:'p.stages',g:'Sales pipeline',needs:'contacts',size:'half',label:'Pipeline value by stage',r:c=>{const P=c.pipe();const rows=STAGES.filter(s=>!P.CLOSED.includes(s)&&s!=='Won').map(s=>{const v=P.open.filter(x=>x.stage===s).reduce((a,x)=>a+toReporting(+x.value||0,c.cur),0);return {label:s,value:v,right:fmtReporting(v),color:STAGE_COLORS[s]}}).filter(r=>r.value>0);return anaCard('Pipeline value by stage','',anaBars(rows,{empty:'Add deal values to your contacts to see this.'}))}},
  // Product sales
  {id:'s.orders',g:'Product sales',needs:'inventory',size:'kpi',label:'Orders',r:c=>{const P=c.prod();return anaKpi('Orders',P.orders,{delta:anaDelta(P.orders,P.pOrders),sub:`${P.u} units`})}},
  {id:'s.units',g:'Product sales',needs:'inventory',size:'kpi',label:'Units sold',r:c=>{const P=c.prod();return anaKpi('Units sold',P.u,{delta:anaDelta(P.u,P.pu)})}},
@@ -9672,10 +8853,10 @@ const W=[
  {id:'s.gm',g:'Product sales',needs:'inventory',size:'kpi',label:'Gross margin',r:c=>{const P=c.prod();return anaKpi('Gross margin',c.F.rev>0?P.gm.toFixed(0)+'%':'—',{delta:c.F.rev>0&&c.F.pRev>0?{txt:`${P.gm-P.pgm>=0?'+':''}${(P.gm-P.pgm).toFixed(0)} pts`,up:P.gm>=P.pgm}:null,sub:`${fmtReporting(P.gp)} after cost of goods`,accent:P.gm>=0?'var(--jade)':'var(--rust)'})}},
  {id:'s.stock',g:'Product sales',needs:'inventory',size:'kpi',label:'Stock on hand',r:c=>{const P=c.prod();return anaKpi('Stock on hand (at cost)',fmtReporting(P.stockVal),{sub:`${P.onHand} units · ${P.sellThrough.toFixed(0)}% sell-through`,accent:'var(--ember)'})}},
  {id:'s.alerts',g:'Product sales',needs:'inventory',size:'kpi',label:'Stock alerts',r:c=>{const P=c.prod();return anaKpi('Stock alerts',P.outN+P.lowN,{sub:`${P.outN} out · ${P.lowN} low`,accent:P.outN+P.lowN?'var(--rust)':'var(--bone)'})}},
- {id:'s.best',g:'Product sales',needs:'inventory',size:'half',label:'Best sellers',r:c=>{const P=c.prod();return anaCard('Best sellers','By revenue this period',P.top.length?tbl(['Product','Units','Revenue'],P.top.map(p=>`<tr><td>${escapeHtml(p.it.name)}</td><td class="mono" style="text-align:right;">${p.units}</td><td class="mono" style="text-align:right;">${fmtReporting(p.rev)}</td></tr>`).join(''))+(P.unlinked>0?`<div style="font-size:12px;color:var(--bone-mute);margin-top:10px;">Plus ${fmtReporting(P.unlinked)} of sales not tied to a product.</div>`:''):empty('Use “Sell” in Inventory so each sale is tied to a product.'))}},
- {id:'s.margins',g:'Product sales',needs:'inventory',size:'half',label:'Margin per product',r:c=>{const P=c.prod();const rows=P.items.filter(i=>i.salePrice>0).map(i=>{const m=(i.salePrice-(i.costPrice||0))/i.salePrice*100;return {label:i.name,value:m,right:`${m.toFixed(0)}% · ${fmtReporting(toReporting(i.salePrice-(i.costPrice||0),i.currency||c.cur))} each`,color:m>=50?'var(--jade)':m>=25?'var(--gold)':'var(--rust)'}}).sort((a,b)=>b.value-a.value);return anaCard('Margin per product','Sale price minus cost price',anaBars(rows,{empty:'Add sale and cost prices in Inventory.'}))}},
- {id:'s.channels',g:'Product sales',needs:'inventory',size:'half',label:'Sales by channel',r:c=>{const P=c.prod();const ch={};Object.values(P.per).forEach(p=>{const k=p.it.channel||'Unassigned';ch[k]=(ch[k]||0)+p.rev});const tot=Object.values(ch).reduce((a,b)=>a+b,0);return anaCard('Sales by channel','Share of product revenue',anaBars(Object.entries(ch).sort((a,b)=>b[1]-a[1]).map(([k,v],i)=>({label:k,value:v,right:`${fmtReporting(v)} · ${tot?Math.round(v/tot*100):0}%`,color:ANA_PAL[i%ANA_PAL.length]})),{empty:'Set a channel on your products to compare them.'}))}},
- {id:'s.runout',g:'Product sales',needs:'inventory',size:'half',label:'Running out (days of stock)',r:c=>{const P=c.prod();return anaCard('Running out','Days of stock left at the last 30 days’ sales rate',P.cover.length?P.cover.map(x=>{const d=x.days;const col=d<=7?'var(--rust)':d<=30?'var(--gold)':'var(--jade)';return `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><div><div>${escapeHtml(x.i.name)}</div><div style="font-size:11.5px;color:var(--bone-mute);">${x.i.qtyOnHand||0} left · ${(x.rate*30).toFixed(0)} sold in 30 days</div></div><span class="mono" style="color:${col};font-weight:600;">${(x.i.qtyOnHand||0)<=0?'Out':d===Infinity?'—':Math.floor(d)+' days'}</span></div>`}).join(''):empty('No products have sold in the last 30 days.'))}},
+ {id:'s.best',g:'Product sales',needs:'inventory',size:'half',label:'Best sellers',r:c=>{const P=c.prod();return anaCard('Best sellers','',P.top.length?tbl(['Product','Units','Revenue'],P.top.map(p=>`<tr><td>${escapeHtml(p.it.name)}</td><td class="mono" style="text-align:right;">${p.units}</td><td class="mono" style="text-align:right;">${fmtReporting(p.rev)}</td></tr>`).join(''))+(P.unlinked>0?`<div style="font-size:12px;color:var(--bone-mute);margin-top:10px;">Plus ${fmtReporting(P.unlinked)} of sales not tied to a product.</div>`:''):empty('Use “Sell” in Inventory so each sale is tied to a product.'))}},
+ {id:'s.margins',g:'Product sales',needs:'inventory',size:'half',label:'Margin per product',r:c=>{const P=c.prod();const rows=P.items.filter(i=>i.salePrice>0).map(i=>{const m=(i.salePrice-(i.costPrice||0))/i.salePrice*100;return {label:i.name,value:m,right:`${m.toFixed(0)}% · ${fmtReporting(toReporting(i.salePrice-(i.costPrice||0),i.currency||c.cur))} each`,color:m>=50?'var(--jade)':m>=25?'var(--gold)':'var(--rust)'}}).sort((a,b)=>b.value-a.value);return anaCard('Margin per product','',anaBars(rows,{empty:'Add sale and cost prices in Inventory.'}))}},
+ {id:'s.channels',g:'Product sales',needs:'inventory',size:'half',label:'Sales by channel',r:c=>{const P=c.prod();const ch={};Object.values(P.per).forEach(p=>{const k=p.it.channel||'Unassigned';ch[k]=(ch[k]||0)+p.rev});const tot=Object.values(ch).reduce((a,b)=>a+b,0);return anaCard('Sales by channel','',anaBars(Object.entries(ch).sort((a,b)=>b[1]-a[1]).map(([k,v],i)=>({label:k,value:v,right:`${fmtReporting(v)} · ${tot?Math.round(v/tot*100):0}%`,color:ANA_PAL[i%ANA_PAL.length]})),{empty:'Set a channel on your products to compare them.'}))}},
+ {id:'s.runout',g:'Product sales',needs:'inventory',size:'half',label:'Running out (days of stock)',r:c=>{const P=c.prod();return anaCard('Running out','',P.cover.length?P.cover.map(x=>{const d=x.days;const col=d<=7?'var(--rust)':d<=30?'var(--gold)':'var(--jade)';return `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><div><div>${escapeHtml(x.i.name)}</div><div style="font-size:11.5px;color:var(--bone-mute);">${x.i.qtyOnHand||0} left · ${(x.rate*30).toFixed(0)} sold in 30 days</div></div><span class="mono" style="color:${col};font-weight:600;">${(x.i.qtyOnHand||0)<=0?'Out':d===Infinity?'—':Math.floor(d)+' days'}</span></div>`}).join(''):empty('No products have sold in the last 30 days.'))}},
  // Trading
  {id:'t.pnl',g:'Trading & returns',size:'kpi',label:'Net P&L',r:c=>anaKpi('Net P&L',fmtReporting(c.F.net),{delta:anaDelta(c.F.net,c.F.pNet),accent:c.F.net>=0?'var(--jade)':'var(--rust)'})},
  {id:'t.win',g:'Trading & returns',size:'kpi',label:'Winning days',r:c=>{const T=c.trade();return anaKpi('Winning days',T.days.length?Math.round(T.wins.length/T.days.length*100)+'%':'—',{sub:`${T.wins.length} up · ${T.losses.length} down`})}},
@@ -9683,15 +8864,15 @@ const W=[
  {id:'t.avg',g:'Trading & returns',size:'kpi',label:'Average up/down day',r:c=>{const T=c.trade();return anaKpi('Avg up / down day',`${fmtReporting(T.avgW)} / ${fmtReporting(T.avgL)}`,{sub:T.avgL?`ratio ${(T.avgW/T.avgL).toFixed(2)}`:''})}},
  {id:'t.dd',g:'Trading & returns',size:'kpi',label:'Max drawdown',r:c=>{const T=c.trade();return anaKpi('Max drawdown',fmtReporting(T.dd),{sub:T.peak>0?`${Math.round(T.dd/T.peak*100)}% from peak`:'from period start',accent:T.dd>0?'var(--rust)':'var(--bone)'})}},
  {id:'t.fees',g:'Trading & returns',size:'kpi',label:'Fees & costs',r:c=>{const T=c.trade();return anaKpi('Fees & costs',fmtReporting(T.fees),{sub:c.F.rev>0?`${Math.round(T.fees/c.F.rev*100)}% of gains`:''})}},
- {id:'t.equity',g:'Trading & returns',size:'full',label:'Equity curve',r:c=>{const T=c.trade();return anaCard('Equity curve','Running total of profit and loss',T.pts.length>2?renderNetWorthChart(T.pts):empty('Log at least two days of results to draw the curve.'))}},
- {id:'t.daily',g:'Trading & returns',size:'half',label:'Daily results',r:c=>{const T=c.trade();return anaCard('Daily results','Green = up day, red = down day',renderBarChart(T.days.slice(-40).map(([d,v])=>({label:fmtShortDate(d),gain:Math.max(v,0),loss:Math.max(-v,0)}))))}},
+ {id:'t.equity',g:'Trading & returns',size:'full',label:'Equity curve',r:c=>{const T=c.trade();return anaCard('Equity curve','',T.pts.length>2?renderNetWorthChart(T.pts):empty('Log at least two days of results to draw the curve.'))}},
+ {id:'t.daily',g:'Trading & returns',size:'half',label:'Daily results',r:c=>{const T=c.trade();return anaCard('Daily results','',renderBarChart(T.days.slice(-40).map(([d,v])=>({label:fmtShortDate(d),gain:Math.max(v,0),loss:Math.max(-v,0)}))))}},
  {id:'t.bw',g:'Trading & returns',size:'half',label:'Best & worst day',r:c=>{const T=c.trade();return anaCard('Best & worst',`Across ${T.days.length} active days`,T.days.length?`<div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">Best day</span><span class="mono" style="color:var(--jade);">${fmtReporting(T.best[1])} · ${fmtShortDate(T.best[0])}</span></div><div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">Worst day</span><span class="mono" style="color:var(--rust);">${fmtReporting(T.worst[1])} · ${fmtShortDate(T.worst[0])}</span></div><div style="display:flex;justify-content:space-between;padding:10px 0;font-size:13px;"><span style="color:var(--bone-dim);">Gross gains / losses</span><span class="mono">${fmtReporting(T.gW)} / ${fmtReporting(T.gL)}</span></div>`:empty('No results logged in this period.'))}},
- {id:'t.cat',g:'Trading & returns',size:'half',label:'P&L by instrument',r:c=>{const T=c.trade();return anaCard('By instrument or strategy','Uses the Ledger category',T.catRows.length?tbl(['Category','Entries','Net'],T.catRows.map(([k,v])=>`<tr><td>${escapeHtml(k)}</td><td class="mono" style="text-align:right;">${v.n}</td><td class="mono" style="text-align:right;color:${v.net>=0?'var(--jade)':'var(--rust)'};">${v.net>=0?'+':''}${fmtReporting(v.net)}</td></tr>`).join('')):empty('Nothing logged in this period.'))}},
+ {id:'t.cat',g:'Trading & returns',size:'half',label:'P&L by instrument',r:c=>{const T=c.trade();return anaCard('By instrument or strategy','',T.catRows.length?tbl(['Category','Entries','Net'],T.catRows.map(([k,v])=>`<tr><td>${escapeHtml(k)}</td><td class="mono" style="text-align:right;">${v.n}</td><td class="mono" style="text-align:right;color:${v.net>=0?'var(--jade)':'var(--rust)'};">${v.net>=0?'+':''}${fmtReporting(v.net)}</td></tr>`).join('')):empty('Nothing logged in this period.'))}},
  // Income streams
  {id:'c.streams',g:'Income streams',size:'kpi',label:'Number of income streams',r:c=>anaKpi('Income streams',c.content().streams.length,{sub:'categories with income'})},
  {id:'c.biggest',g:'Income streams',size:'kpi',label:'Biggest stream',r:c=>{const C=c.content();return anaKpi('Biggest stream',C.top?escapeHtml(C.top.label):'—',{sub:C.top?`${C.share.toFixed(0)}% of income${C.share>60?' — concentrated':''}`:'',accent:C.share>60?'var(--gold)':'var(--bone)'})}},
- {id:'c.bystream',g:'Income streams',size:'half',label:'Income by stream',r:c=>anaCard('Income by stream','Uses the Ledger category',anaBars(c.content().streams.map(r=>({...r,color:categoryColor(r.label)})),{empty:'No income logged in this period.'}))},
- {id:'c.momentum',g:'Income streams',size:'half',label:'Stream momentum',r:c=>{const C=c.content();return anaCard('Stream momentum','This period against the one before',C.streams.length?C.streams.map(s=>{const d=anaDelta(s.value,C.prevStreams[s.label]||0);return `<div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${escapeHtml(s.label)}</span><span class="mono">${fmtReporting(s.value)} <span style="color:${d&&d.up?'var(--jade)':'var(--rust)'};margin-left:8px;">${d?d.txt:''}</span></span></div>`}).join(''):empty('Nothing to compare yet.'))}}
+ {id:'c.bystream',g:'Income streams',size:'half',label:'Income by stream',r:c=>anaCard('Income by stream','',anaBars(c.content().streams.map(r=>({...r,color:categoryColor(r.label)})),{empty:'No income logged in this period.'}))},
+ {id:'c.momentum',g:'Income streams',size:'half',label:'Stream momentum',r:c=>{const C=c.content();return anaCard('Stream momentum','',C.streams.length?C.streams.map(s=>{const d=anaDelta(s.value,C.prevStreams[s.label]||0);return `<div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${escapeHtml(s.label)}</span><span class="mono">${fmtReporting(s.value)} <span style="color:${d&&d.up?'var(--jade)':'var(--rust)'};margin-left:8px;">${d?d.txt:''}</span></span></div>`}).join(''):empty('Nothing to compare yet.'))}}
 ];
 const WMAP=Object.fromEntries(W.map(w=>[w.id,w]));
 const ANA_DEFAULTS={
@@ -9838,6 +9019,7 @@ function __modalRestore(ov,pv){const m=ov.querySelector('.modal');if(pv&&m&&__mo
   if(typeof renderSettings!=='function')return;
   const orig=renderSettings;
   const GROUPS=[
+    ['Atlas',['Updates']],
     ['Personalise',['You','Appearance','Sections','Dashboard layout']],
     ['Money',['Reporting currency','Fiscal year']],
     ['Reminders & security',['Reminders','Passcode','Privacy']],
@@ -10350,7 +9532,7 @@ function phonePill(){
   if(!PHONE)return;
   let p=document.getElementById('phone-pill');
   if(!p){p=document.createElement('button');p.id='phone-pill';p.type='button';p.setAttribute('data-keep','');p.onclick=()=>phoneSync(true)}
-  const host=document.querySelector('.main');if(host&&p.parentElement!==host)host.prepend(p);else if(!host&&!p.parentElement)document.body.appendChild(p);
+  const host=document.getElementById('phone-top')||document.querySelector('.main');if(host&&p.parentElement!==host)host.append(p);else if(!host&&!p.parentElement)document.body.appendChild(p);
   const n=phoneDirtyCount();
   const t=PSTATE.lastSync?new Date(PSTATE.lastSync).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
   const day=PSTATE.lastSync&&new Date(PSTATE.lastSync).toDateString()!==new Date().toDateString()?new Date(PSTATE.lastSync).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' ':'';
@@ -10372,20 +9554,41 @@ if(PHONE){
 }
 
 // ---------- phone chrome: bottom tabs ----------
-const PHONE_TABS=[['today','Today','sun'],['tasks','Tasks','checkSquare'],['__add','Add','plus'],['cashflow','Money','activity'],['__more','More','menu']];
+const PHONE_TABS=[['today','Today','sun'],['money','Money','wallet'],['__add','Add','plus'],['life','Life','checkSquare'],['biz','Businesses','building']];
 function phoneTabs(){
   if(TABLET){document.getElementById('phone-tabs')?.remove();return}
   let bar=document.getElementById('phone-tabs');
   if(!bar){bar=document.createElement('nav');bar.id='phone-tabs';document.body.appendChild(bar)}
-  bar.innerHTML=PHONE_TABS.map(([v,l,ic])=>{
-    const on=v==='__more'?!!state.menuOpen:(v===state.view&&!state.menuOpen);
-    const act=v==='__add'?'closePhoneMenu();openQuickCapture()':v==='__more'?(state.menuOpen?'closePhoneMenu()':'openPhoneMenu()'):`closePhoneMenu();navigate('${v}')`;
-    return `<button type="button" class="${on?'on':''} ${v==='__add'?'add':''}" onclick="${act}" aria-label="${l}">${icon(ICONS[ic]?ic:'plus',v==='__add'?22:20)}<span>${l}</span></button>`;
+  const have=navSections().map(x=>x.id),cur=currentSection();
+  bar.innerHTML=PHONE_TABS.filter(([v])=>v==='__add'||have.includes(v)).map(([v,l,ic])=>{
+    const act=v==='__add'?'openQuickCapture()':`goSection('${v}')`;
+    return `<button type="button" class="${v===cur?'on':''} ${v==='__add'?'add':''}" onclick="${act}" aria-label="${l}">${icon(ic,v==='__add'?22:20)}<span>${l}</span></button>`;
   }).join('');
+}
+// top-right on the phone: search, settings and the sync status
+function phoneTop(){
+  if(!PHONE)return;
+  const host=document.querySelector('.main');if(!host)return;
+  let top=document.getElementById('phone-top');
+  if(!top){top=document.createElement('div');top.id='phone-top';top.setAttribute('data-keep','')}
+  if(top.parentElement!==host)host.prepend(top);
+  const pill=document.getElementById('phone-pill');
+  top.innerHTML=`<button type="button" class="pt-btn" onclick="openGlobalSearch()" aria-label="Search">${icon('search',17)}</button>${helpKey()?`<button type="button" class="pt-btn pt-help" onclick="openHelp()" aria-label="Help">?</button>`:''}<button type="button" class="pt-btn ${state.view==='settings'?'on':''}" onclick="navigate('settings')" aria-label="Settings">${icon('settings',17)}</button>`;
+  if(pill)top.appendChild(pill);
+}
+// swipe left or right on a page to move between its tabs
+function scrollsSideways(el){for(;el&&el!==document.body;el=el.parentElement){if(el.scrollWidth>el.clientWidth+4&&/(auto|scroll)/.test(getComputedStyle(el).overflowX))return true}return false}
+if(PHONE){
+  let sx=0,sy=0,armed=false;
+  document.addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.clientY;
+    armed=e.touches.length===1&&!TABLET&&!!e.target.closest('.main')&&!e.target.closest('input,textarea,select,[contenteditable],.sec-tabs,svg,.plan-wrap')&&!document.querySelector('.modal-backdrop,#quick-capture')&&!scrollsSideways(e.target)},{passive:true});
+  document.addEventListener('touchend',e=>{if(!armed)return;armed=false;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+    if(Math.abs(dx)>80&&Math.abs(dy)<Math.abs(dx)*0.45)swipeTab(dx<0?1:-1)},{passive:true});
 }
 if(PHONE){
   const __renderDesk=render;
-  render=function(){__renderDesk();phoneTabs();phonePill();phoneTables();
+  render=function(){__renderDesk();phoneTabs();phonePill();phoneTop();phoneTables();
+    document.querySelector('.sec-tab.on')?.scrollIntoView({block:'nearest',inline:'center'});
     if(PSTATE.revoked&&!document.getElementById('phone-revoked')){const b=document.createElement('div');b.id='phone-revoked';b.innerHTML=`This phone was disconnected from Atlas on your Mac, so it no longer syncs. <a href="#" onclick="phoneUnpair();return false;">Reconnect</a>`;document.body.appendChild(b)}};
   const __tog=toggleSidebar;toggleSidebar=function(){__tog();phoneTabs()};
   const __nav=navigate;navigate=function(...a){state.sidebarOpen=false;__nav(...a);const m=document.querySelector('.main');if(m)m.scrollTop=0};
@@ -10409,34 +9612,7 @@ async function phoneUnpair(){
   await PHONE.reset();location.replace(PSTATE.rtc?'./':'/');
 }
 
-// ---------- phone: tile menu (replaces the side drawer) ----------
-function phoneMenuHtml(){
-  const S=getSections();
-  const live=store.get('profiles:list',[]).filter(p=>!p.archived);
-  const activeProfile=state.profileId?store.get(`profile:${state.profileId}:meta`):null;
-  const inProfile=!!activeProfile&&!PERSONAL_VIEWS.includes(state.view);
-  const tile=(label,ic,act,on,color)=>`<button type="button" class="pm-tile ${on?'on':''}" onclick="closePhoneMenu();${act}"><span class="pm-ic" ${color?`style="color:${color};background:color-mix(in srgb,${color} 16%,transparent)"`:''}>${icon(ic,20)}</span><span class="pm-l">${label}</span></button>`;
-  const nav=(v,l,ic)=>tile(l,ic,`navigate('${v}')`,state.view===v&&!inProfile);
-  const grp=(t,items)=>{const h=items.filter(Boolean).join('');return h?`<div class="pm-g">${t}</div><div class="pm-grid">${h}</div>`:''};
-  const mods=inProfile?getProfileModules(activeProfile):[];
-  const pv=(v,l,ic)=>tile(l,ic,`navigate('${v}','${activeProfile.id}')`,state.view===v,activeProfile.color);
-  return `<div class="pm-head">${atlasMark(38)}<div style="flex:1;min-width:0;"><div class="serif" style="font-size:20px;font-weight:600;">Atlas</div><div style="font-size:12px;color:var(--bone-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${userName()?escapeHtml(userName())+' · ':''}synced with ${escapeHtml(PSTATE.mac||'your Mac')}</div></div><button type="button" class="pm-x" onclick="closePhoneMenu()" aria-label="Close">${icon('x',18)}</button></div>
-    <button type="button" class="pm-search" onclick="closePhoneMenu();openGlobalSearch()">${icon('search',16)}<span>Search everything</span></button>
-    ${inProfile?grp(`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${activeProfile.color};margin-right:6px;"></span>${escapeHtml(activeProfile.name)}`,[pv('dashboard','Dashboard','dashboard'),mods.includes('contacts')&&pv('contacts','Contacts','users'),mods.includes('inventory')&&pv('inventory','Inventory','package'),mods.includes('analytics')&&pv('analytics','Analytics','chart'),pv('transactions','Ledger','dollar'),pv('balance','Balance sheet','wallet')]):''}
-    ${grp('Overview',[nav('today','Today','sun'),nav('calendar','Calendar','calendar'),nav('command','Command Centre','dashboard'),nav('profiles','Businesses','building')])}
-    ${grp('Life',[S.tasks&&nav('tasks','Tasks','checkSquare'),S.goals&&nav('goals','Goals','flag'),S.people&&nav('people','People','users'),S.renewals&&nav('renewals','Renewals','passport'),S.checkin&&nav('checkin','Check-in','smile')])}
-    ${grp('Money',[S.money&&nav('cashflow','Cash flow','flow'),S.money&&nav('bills','Bills','receipt'),S.money&&nav('personalBalance','Net worth','wallet'),tile('Move money','transfer','openMoveModal()')])}
-    ${grp('Health & habits',[S.routine&&nav('routine','Habits','calendar'),S.gym&&nav('daily','Gym log','dumbbell'),S.running&&nav('running','Running','run')])}
-    <div class="pm-g">Businesses</div><div class="pm-list">${live.map(p=>`<button type="button" class="pm-row" onclick="closePhoneMenu();navigate('dashboard','${p.id}')"><span class="pm-dot" style="background:${p.color};box-shadow:0 0 10px ${p.color}"></span><span style="flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span><span style="color:var(--bone-mute);font-size:12px;">${escapeHtml(p.type||'')}</span>${icon('chevron',14)}</button>`).join('')}<button type="button" class="pm-row pm-add" onclick="closePhoneMenu();openNewProfile()"><span class="pm-dot" style="background:transparent;box-shadow:none;display:grid;place-items:center;color:var(--ember);">${icon('plus',14)}</span><span style="flex:1;text-align:left;color:var(--ember);">New business</span></button></div>
-    ${grp('Atlas',[nav('settings','Settings','settings'),tile(getTheme()==='light'?'Dark mode':'Light mode','sparkles','toggleTheme()'),tile('Sync now','refresh','phoneSync(true)')])}`;
-}
-function openPhoneMenu(){
-  let m=document.getElementById('phone-menu');
-  if(!m){m=document.createElement('div');m.id='phone-menu';document.body.appendChild(m)}
-  m.innerHTML=`<div class="pm-sheet">${phoneMenuHtml()}</div>`;
-  requestAnimationFrame(()=>m.classList.add('show'));state.menuOpen=true;phoneTabs();
-}
-function closePhoneMenu(){const m=document.getElementById('phone-menu');if(m)m.classList.remove('show');state.menuOpen=false;if(PHONE)phoneTabs()}
+function closePhoneMenu(){state.menuOpen=false}
 
 // ---------- phone: tables become tidy list rows (no sideways scrolling) ----------
 function phoneTables(){
@@ -10476,6 +9652,226 @@ function atlasMark(size){
 function atlasLogoFull(width){
   return `<img src="logo-full.png" width="${width}" height="${Math.round(width*1.1)}" alt="Atlas" style="display:block;border-radius:14px;">`;
 }
+
+/*MOD:a-update.js*/
+// ============================================================
+// UPDATES (computer) — Settings → Updates, plus a gentle nudge when a new version is out
+// ============================================================
+let __upd=null,__updBusy=false,__updChecked=null;
+const UPD=()=>DESKTOP&&DESKTOP.update;
+async function checkUpdates(manual){
+  if(!UPD())return;
+  if(manual){__upd={...(__upd||{}),checking:true};refreshUpdateCard()}
+  const r=await UPD().check();__updChecked=new Date();__upd=r;refreshUpdateCard();
+  if(manual&&r.error)showToast(`Couldn’t check for updates: ${r.error}`,null,null,5000);
+  else if(manual&&!r.available)showToast(`You’re on the latest version (${r.current})`,null,null,3000);
+  if(!manual&&r.available&&r.canInstall){
+    const seen=store.get('ui:updNudged',null);
+    if(seen!==r.latest){store.set('ui:updNudged',r.latest);showToast(`Atlas ${r.latest} is ready to install`,'See what’s new',()=>{navigate('settings');setTimeout(()=>document.getElementById('upd-card')?.scrollIntoView({block:'center'}),150)},15000)}
+  }
+}
+function refreshUpdateCard(){const el=document.getElementById('upd-card');if(el)el.outerHTML=renderUpdateCard()}
+function renderUpdateCard(){
+  if(!UPD())return '';
+  const u=__upd;
+  if(!u){setTimeout(()=>checkUpdates(false),0)}
+  const cur=u&&u.current||'';
+  const notes=u&&u.notes?`<div class="upd-notes">${escapeHtml(u.notes)}</div>`:'';
+  let body;
+  if(!u||u.checking)body=`<div style="font-size:13px;color:var(--bone-dim);">Checking for updates…</div>`;
+  else if(u.error)body=`<div style="font-size:13px;color:var(--bone-dim);margin-bottom:12px;">Couldn’t check just now (${escapeHtml(u.error)}). Atlas tries again later; you can also try now.</div><button class="btn btn-sm" onclick="checkUpdates(true)">${icon('refresh',13)} Check again</button>`;
+  else if(u.available)body=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;"><span class="upd-badge">New</span><b style="font-size:15px;">Atlas ${escapeHtml(u.latest)} is ready</b><span style="font-size:12.5px;color:var(--bone-mute);">you have ${escapeHtml(cur)}${u.size?` · ${(u.size/1048576).toFixed(1)} MB`:''}</span></div>
+      ${notes}
+      ${u.canInstall?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;"><button class="btn btn-primary" id="upd-go" onclick="installUpdate()" ${__updBusy?'disabled':''}>${__updBusy?'Updating…':`${icon('download',14)} Update and restart`}</button><span style="font-size:12px;color:var(--bone-mute);">Your data is saved first. Takes about 10 seconds.</span></div>`
+        :`<div style="font-size:12.5px;color:var(--bone-mute);margin-top:12px;">Updates install in the Atlas app on your computer.</div>`}`;
+  else body=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span style="width:9px;height:9px;border-radius:50%;background:var(--jade);"></span><span style="font-size:14px;">You’re up to date · Atlas ${escapeHtml(cur)}</span><button class="btn btn-ghost btn-sm" onclick="checkUpdates(true)" style="margin-left:auto;">${icon('refresh',13)} Check now</button></div>${__updChecked?`<div style="font-size:11.5px;color:var(--bone-mute);margin-top:6px;">Checked ${__updChecked.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}. Atlas checks by itself every few hours.</div>`:''}`;
+  const back=u&&u.previous&&!u.checking?`<div style="font-size:12px;color:var(--bone-mute);margin-top:14px;padding-top:12px;border-top:1px solid var(--line);">Something not right after an update? <a href="#" onclick="rollbackUpdate('${escAttr(u.previous)}');return false;" style="color:var(--ember);">Go back to ${escapeHtml(u.previous)}</a></div>`:'';
+  return `<div class="card" id="upd-card" style="padding:22px;margin-bottom:16px;"><div class="serif" style="font-size:18px;font-weight:500;margin-bottom:10px;">${icon('download',16)} Updates</div>${body}${back}</div>`;
+}
+async function installUpdate(){
+  if(__updBusy)return;__updBusy=true;refreshUpdateCard();
+  try{await flushSave()}catch(e){}
+  const r=await UPD().install();
+  if(r.error){__updBusy=false;refreshUpdateCard();showToast(r.error,null,null,7000);return}
+  showToast(`Updated to Atlas ${r.version}. Restarting…`,null,null,5000);
+}
+async function rollbackUpdate(v){
+  if(!confirm(`Go back to Atlas ${v}? Your data stays as it is. Atlas will restart.`))return;
+  try{await flushSave()}catch(e){}
+  const r=await UPD().rollback();
+  if(r.error){showToast(r.error,null,null,6000);return}
+  showToast(`Going back to Atlas ${r.version}. Restarting…`,null,null,5000);
+}
+if(typeof DESKTOP!=='undefined'&&DESKTOP&&DESKTOP.update){setTimeout(()=>checkUpdates(false),8000);setInterval(()=>checkUpdates(false),6*3600*1000)}
+
+/*MOD:ledgerlink.js*/
+// ============================================================
+// LEDGER ↔ BALANCE SHEET
+//  · "Pay" on a liability: takes the money from cash, lowers (or clears) the liability, and for
+//    business bills records the payment as a cost in the Ledger. Undo puts everything back.
+//  · Money out can be "not paid yet": it shows on the Balance sheet as a bill to pay, and unpaid
+//    invoices show as money owed to the business. Both settle into cash when marked paid.
+// ============================================================
+const OWED_NOTE='Kept in step with the Ledger: shows here until it is marked paid.';
+function syncOwedItems(pid){
+  const bkey=`profile:${pid}:balance`;const items=store.get(bkey,[])||[];
+  const txs=store.get(`profile:${pid}:transactions`,[])||[];
+  const want=txs.filter(t=>t.paid===false&&+t.amount>0&&(t.type==='revenue'||t.type==='cost'));
+  const ids=new Set(want.map(t=>t.id));
+  let changed=false;
+  const out=items.filter(b=>{if(b.auto==='ledger'&&!ids.has(b.txId)){changed=true;return false}return true});
+  want.forEach(t=>{
+    const rev=t.type==='revenue';
+    const spec={kind:rev?'asset':'liability',category:rev?'Receivables':'Payables',name:`${rev?'Invoice':'Bill'}: ${t.description||''}`.trim(),amount:round2(+t.amount),currency:t.currency||scopeCurrency(pid)||'£',dueDate:t.dueDate||'',auto:'ledger',txId:t.id,notes:OWED_NOTE};
+    const b=out.find(x=>x.auto==='ledger'&&x.txId===t.id);
+    if(!b){out.push({id:'ow'+t.id,...spec,createdAt:t.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()});changed=true}
+    else if(Object.keys(spec).some(k=>b[k]!==spec[k])){Object.assign(b,spec,{updatedAt:new Date().toISOString()});changed=true}
+  });
+  if(changed)__owedSet(bkey,out);
+  return changed;
+}
+const __owedSet=store.set.bind(store);
+store.set=function(k,v){const r=__owedSet(k,v);const m=/^profile:(.+):transactions$/.exec(k);if(m)try{syncOwedItems(m[1])}catch(e){console.error(e)}return r};
+setTimeout(()=>{try{if((store.get('profiles:list',[])||[]).map(p=>syncOwedItems(p.id)).some(Boolean))render()}catch(e){console.error(e)}},700);
+
+// Unpaid money out must not touch cash until it's paid
+function processTxCashDeduction(profileId,tx,prevTx){
+  if(prevTx&&prevTx.cashAssetId&&prevTx.deductedAmount)revertCashDeduction(profileId,prevTx.cashAssetId,prevTx.deductedAmount);
+  tx.cashAssetId=null;tx.deductedAmount=null;
+  if(tx.paid===false)return null;
+  const isCost=tx.type==='cost';
+  const wants=isCost?tx.deductFromCash!==false:(tx.type==='revenue'&&tx.deductFromCash===true);
+  if(!wants||!(tx.amount>0))return null;
+  const a=pickAccount(profileId,tx.currency||'£',tx.accountId);
+  if(!a)return null;
+  const amt=round2(fxConvert(tx.amount,tx.currency||'£',a.currency||'£'));
+  const delta=isCost?-amt:amt;
+  adjustBalanceItem(profileId,a.id,delta);
+  tx.cashAssetId=a.id;tx.accountId=a.id;tx.deductedAmount=-delta;
+  return {assetId:a.id,assetName:a.name,amount:amt,currency:a.currency||'£',direction:isCost?'out':'in'};
+}
+function __paidLabels(type){
+  const n=document.getElementById('t-paid-no-lab');if(n)n.textContent=type==='cost'?'Not paid yet (a bill to pay)':'Invoice sent, not paid yet';
+}
+
+// Balance-sheet items that come from the Ledger open their Ledger entry
+const __origOpenBal=openBalanceModal;
+openBalanceModal=function(scope,kind,id){
+  const it=id&&store.get(balanceKey(scope),[]).find(x=>x.id===id);
+  if(it&&it.auto==='ledger'){navigate('transactions',scope);setTimeout(()=>openTxModal(it.txId),120);return}
+  return __origOpenBal(scope,kind,id);
+};
+const __origDelBal=deleteBalanceItem;
+deleteBalanceItem=function(scope,id){
+  const it=store.get(balanceKey(scope),[]).find(x=>x.id===id);
+  if(it&&it.auto==='ledger'){showToast('This comes from the Ledger. Mark it paid or delete it there.','Open',()=>{navigate('transactions',scope);setTimeout(()=>openTxModal(it.txId),120)},6000);return}
+  return __origDelBal(scope,id);
+};
+
+// ---------- Pay a liability ----------
+const PAY_COST_CATS=['Payables','Tax Owed','Other'];   // loans and cards: repaying them isn't a cost
+function openPayLiability(scope,id){
+  const items=store.get(balanceKey(scope),[]);const L=items.find(x=>x.id===id);if(!L)return;
+  const isBiz=scope!=='personal';const meta=isBiz?store.get(`profile:${scope}:meta`):null;
+  const cur=L.currency||'£';const accts=cashAccounts(scope);
+  const sel=(pickAccount(scope,cur,null)||accts[0]||{}).id||'';
+  const ledgerDefault=isBiz&&PAY_COST_CATS.includes(L.category||'Other');
+  const cats=isBiz?getTxCategories(meta,'cost'):[];
+  showModal(`Pay “${escapeHtml(L.name)}”`,`<div style="display:flex;flex-direction:column;gap:14px;">
+    <div style="font-size:13px;color:var(--bone-dim);">Owed: <b class="mono">${cur}${(+L.amount||0).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div><div class="label" style="margin-bottom:6px;">Amount paid</div><input class="field" id="pl-amt" type="number" step="0.01" value="${+L.amount||''}"></div>
+      <div><div class="label" style="margin-bottom:6px;">Date</div><input class="field" id="pl-date" type="date" value="${today()}"></div>
+    </div>
+    <div><div class="label" style="margin-bottom:6px;">Paid from</div>${accts.length?`<select class="field" id="pl-acct">${accountOptions(scope,sel,'Not from an account I track')}</select>`:newCashSelect('pl-acct','Not from an account I track')}</div>
+    ${isBiz?`<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--ink-3);cursor:pointer;">
+      <input type="checkbox" id="pl-ledger" ${ledgerDefault?'checked':''} onchange="document.getElementById('pl-cat-row').style.display=this.checked?'block':'none'" style="margin-top:3px;">
+      <span><span style="font-size:13.5px;">Record it in the Ledger as a cost</span><span style="display:block;font-size:11.5px;color:var(--bone-mute);margin-top:3px;">On for bills and money owed to people (it lowers profit). Off for repaying a loan or card, which isn’t a cost.</span></span></label>
+    <div id="pl-cat-row" style="display:${ledgerDefault?'block':'none'};"><div class="label" style="margin-bottom:6px;">Ledger category</div><select class="field" id="pl-cat">${cats.map(c=>`<option>${escapeHtml(c)}</option>`).join('')}</select></div>`:''}
+  </div>`,()=>{
+    const amt=round2(parseFloat(document.getElementById('pl-amt').value));
+    if(!(amt>0)){alert('Enter the amount paid.');return false}
+    const date=document.getElementById('pl-date').value||today();
+    let acct=document.getElementById('pl-acct').value;
+    if(acct===NEW_CASH)acct=ensureCash(scope,cur);
+    const toLedger=isBiz&&document.getElementById('pl-ledger')?.checked;
+    payLiability(scope,id,{amt,date,acct,toLedger,category:toLedger?document.getElementById('pl-cat').value:null});
+    return true;
+  },'Record payment');
+}
+function payLiability(scope,id,{amt,date,acct,toLedger,category}){
+  const bkey=balanceKey(scope);
+  const before=JSON.stringify(store.get(bkey,[]));
+  const txKey=scope!=='personal'?`profile:${scope}:transactions`:null;
+  const txBefore=txKey?JSON.stringify(store.get(txKey,[])):null;
+  const items=store.get(bkey,[]);const L=items.find(x=>x.id===id);if(!L)return;
+  const cur=L.currency||'£';
+  let taken=null;
+  if(toLedger&&txKey){
+    // the Ledger entry takes the cash, so deleting it later puts the cash back
+    const tx={id:uid(),date,type:'cost',description:L.name,category:category||'Other',currency:cur,amount:amt,notes:'Payment of a liability from the Balance sheet',paid:true,deductFromCash:!!acct,accountId:acct||null,liabilityId:L.id,createdAt:new Date().toISOString()};
+    const res=processTxCashDeduction(scope,tx,null);taken=res;
+    const txs=store.get(txKey,[]);txs.unshift(tx);store.set(txKey,txs);
+  }else if(acct){
+    const a=cashAccounts(scope).find(x=>x.id===acct);
+    if(a){const v=round2(fxConvert(amt,cur,a.currency||'£'));adjustBalanceItem(scope,a.id,-v);taken={assetName:a.name,amount:v,currency:a.currency||'£'}}
+  }
+  // lower or clear the liability
+  const now=store.get(bkey,[]);const li=now.find(x=>x.id===id);
+  if(li){const left=round2((+li.amount||0)-amt);if(left<=0.005)now.splice(now.indexOf(li),1);else{li.amount=left;li.updatedAt=new Date().toISOString()}store.set(bkey,now)}
+  const msg=`Paid ${cur}${amt.toLocaleString('en-GB',{maximumFractionDigits:2})} · ${L.name}${taken?` · −${taken.currency}${Math.round(taken.amount).toLocaleString('en-GB')} from ${taken.assetName}`:''}${toLedger?' · in the Ledger':''}`;
+  showToast(msg,'Undo',()=>{if(txKey)store.set(txKey,JSON.parse(txBefore));__owedSet(bkey,JSON.parse(before));render()},30000);
+  render();
+}
+
+/*MOD:syncsafe.js*/
+// ============================================================
+// SYNC SAFETY (2.10.3)
+//  · When the phone and the computer both change a balance (cash, a debt) between syncs, the
+//    changes now add up. Before, the newer figure replaced the other and its spending was lost.
+//  · Repeating bills and entries are created by the computer only, with a fixed id per month,
+//    so a month can never be added twice.
+// ============================================================
+function __sAdditive(b,mine,theirs){
+  return b&&typeof b.amount==='number'&&typeof mine.amount==='number'&&typeof theirs.amount==='number'
+    &&(mine.kind==='asset'||mine.kind==='liability')&&!mine.auto&&!theirs.auto&&!b.auto;
+}
+function __sAdd(b,m,t){return Math.round((b+(m-b)+(t-b))*100)/100}
+const __procRecurring=processRecurring;
+processRecurring=function(){if(PHONE)return 0;return __procRecurring()};
+
+// One-time repair: remove months that were added twice (keep the first, give back its money),
+// and restore the phone spending that an earlier sync dropped from Cash.
+function repairRecurringV1(){
+  if(!DESKTOP||store.get('migr:recurring-v1'))return;
+  const notes=[];
+  try{
+    const dedupe=(list,refund)=>{
+      const groups={};list.forEach(x=>{if(x.seriesId){const k=x.seriesId+'|'+x.date;(groups[k]=groups[k]||[]).push(x)}});
+      const drop=new Set();
+      Object.values(groups).filter(g=>g.length>1).forEach(g=>{
+        g.sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+        const keep=g[0];g.slice(1).forEach(x=>{if(x.recurring==='monthly')keep.recurring='monthly';drop.add(x.id);if(x.cashAssetId&&x.deductedAmount)refund(x)});
+      });
+      return drop;
+    };
+    const bills=store.get('bills:log',[]);
+    const bd=dedupe(bills,x=>adjustBalanceItem('personal',x.cashAssetId,+x.deductedAmount));
+    if(bd.size){store.set('bills:log',bills.filter(x=>!bd.has(x.id)));notes.push(`${bd.size} repeated bill${bd.size>1?'s':''} removed`)}
+    store.get('profiles:list',[]).forEach(p=>{
+      const k=`profile:${p.id}:transactions`;const txs=store.get(k,[]);
+      const td=dedupe(txs,x=>revertCashDeduction(p.id,x.cashAssetId,x.deductedAmount));
+      if(td.size){store.set(k,txs.filter(x=>!td.has(x.id)));notes.push(`${td.size} repeated ${p.name} entr${td.size>1?'ies':'y'} removed`)}
+    });
+    // Phone bills of 3, 4 and 10 Dec 2026 (£1,012) dropped from Cash by the sync on 10 Dec
+    if(bd.has('zogw4gubn7sr')&&store.get('personal:balance',[]).some(x=>x.id==='3iy30zutzk22')){
+      adjustBalanceItem('personal','3iy30zutzk22',-1012);notes.push('£1,012 of phone spending restored to Cash');
+    }
+    store.set('migr:recurring-v1',new Date().toISOString());
+    if(notes.length)setTimeout(()=>showToast('Repaired after sync · '+notes.join(' · '),null,null,10000),1800);
+  }catch(e){console.error('recurring repair',e)}
+}
+repairRecurringV1();
 
 // ============ INIT ============
 applyTheme();

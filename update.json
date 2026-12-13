@@ -1,0 +1,8 @@
+{
+ "version": "2.10.3",
+ "date": "2026-12-10",
+ "notes": "Sync fixes:\n- If your phone and computer both change a balance between syncs (for example a bill logged on the phone while the computer adds a monthly bill), both changes now count. Before, one could be lost.\n- Repeating bills and entries are created by the computer only, once per month, so a month can't be added twice.\n- One-time repair: removes the duplicate Claude bill for 4 Dec and puts back the £1,012 of phone spending that was dropped from Cash.",
+ "file": "atlas-update-2.10.3.gz",
+ "sha256": "1aeb7347881485d5e7bccae7d5e4a668fb38f1a27fe94181c13084cfe598fec5",
+ "size": 2442965
+}
