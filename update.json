@@ -2,7 +2,7 @@
  "version": "2.10.4",
  "date": "2026-12-20",
  "notes": "Phone sync fixes:\n- Syncs on phone hotspots and mobile networks that block a direct connection. Your data goes through an online relay instead, encrypted so only your phone and computer can read it.\n- After changing Wi-Fi or hotspot, Atlas notices a dead connection and reconnects by itself. Before, it could say Ready but never sync.\n- If a sync is cut off halfway, balance changes can't be counted twice.\n- The phone's settings show how it's connected, or why the last sync failed.\n\nClose and reopen Atlas on your phone after updating.",
- "file": "atlas-update-2.10.4.gz",
+ "file": "atlas-update-2.10.4",
  "sha256": "8f1bde5cf9f6499358d6757fb99324d34d6bff64d8e6e3b9302182033763ab5b",
- "size": 2450818
+ "size": 4728703
 }
