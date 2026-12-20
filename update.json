@@ -1,8 +1,8 @@
 {
- "version": "2.10.3",
- "date": "2026-12-10",
- "notes": "Sync fixes:\n- If your phone and computer both change a balance between syncs (for example a bill logged on the phone while the computer adds a monthly bill), both changes now count. Before, one could be lost.\n- Repeating bills and entries are created by the computer only, once per month, so a month can't be added twice.\n- One-time repair: removes the duplicate Claude bill for 4 Dec and puts back the £1,012 of phone spending that was dropped from Cash.",
- "file": "atlas-update-2.10.3.gz",
- "sha256": "1aeb7347881485d5e7bccae7d5e4a668fb38f1a27fe94181c13084cfe598fec5",
- "size": 2442965
+ "version": "2.10.4",
+ "date": "2026-12-20",
+ "notes": "Phone sync fixes:\n- Syncs on phone hotspots and mobile networks that block a direct connection. Your data goes through an online relay instead, encrypted so only your phone and computer can read it.\n- After changing Wi-Fi or hotspot, Atlas notices a dead connection and reconnects by itself. Before, it could say Ready but never sync.\n- If a sync is cut off halfway, balance changes can't be counted twice.\n- The phone's settings show how it's connected, or why the last sync failed.\n\nClose and reopen Atlas on your phone after updating.",
+ "file": "atlas-update-2.10.4.gz",
+ "sha256": "8f1bde5cf9f6499358d6757fb99324d34d6bff64d8e6e3b9302182033763ab5b",
+ "size": 2450818
 }

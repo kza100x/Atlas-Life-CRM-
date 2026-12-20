@@ -2,7 +2,7 @@
 
 Your phone gets its own copy of Atlas. It **works offline** and **syncs with your computer** whenever Atlas is open on the computer and both devices have an internet connection, on any network: home Wi-Fi, mobile data, a café or a new flat.
 
-Your data goes **straight from one device to the other, encrypted**. It isn't stored online anywhere. The internet is only used for the two devices to find each other.
+Your data is **encrypted so only your two devices can read it**. It goes straight from one to the other when the network allows. When it doesn't (some mobile networks and phone hotspots), it passes through an online relay that can't read it.
 
 **You'll need:** Atlas 2.8 or newer installed on your computer, and Safari (iPhone) or Chrome (Android). No certificate or profile to install.
 
@@ -34,7 +34,7 @@ Your data goes **straight from one device to the other, encrypted**. It isn't st
 |---|---|
 | "Your computer didn't answer" | Atlas must be open on the computer (it can be in the background) and the computer awake and online. On the computer, **Settings → Atlas on your phone** should say **Ready for your phones**. |
 | "That code isn't active" | Codes work once and last 30 minutes. Click **Connect a phone** on the computer for a new one. |
-| Syncs at home but not on mobile data | Some mobile and workplace networks block direct connections between devices. Your changes wait safely on the phone and sync as soon as you're on Wi-Fi again. |
+| Doesn't sync on mobile data or a hotspot | Update Atlas to 2.10.4 or newer on the computer, then close and reopen Atlas on the phone. Both need the update. If it still doesn't sync, the phone's **Settings → This phone** shows why the last attempt failed. |
 | The phone says **Disconnected** | It was removed on the computer. In the phone app go to **Settings → This phone → Disconnect this phone**, then connect again. |
 | Remove a phone | On the computer: **Settings → Atlas on your phone → Disconnect**. |
 | No internet at all where you are | On the computer, click **Connect a phone → Connect over Wi-Fi only**. This older method works without internet but needs a security certificate on the phone. |

@@ -27,7 +27,7 @@ Money, clients, tasks, habits, goals and health in one app that keeps everything
 ## Private by design
 - **No account and no cloud.** Your data is a single file on your computer: `Documents/Atlas/atlas-data.json`.
 - Atlas saves within a second of every change and keeps a dated backup every day (the last 60 days).
-- Phone sync goes directly between your phone and your computer, encrypted end to end. The internet is only used for the two devices to find each other. Your data isn't stored online anywhere.
+- Phone sync is encrypted end to end. It goes directly between your phone and your computer when the network allows, or through an online relay that can't read it when it doesn't.
 
 ## Get it
 1. Open **[Releases](../../releases/latest)** and download the file for your computer:
