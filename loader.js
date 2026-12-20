@@ -5,9 +5,20 @@
 const DB='atlas-phone',ST='kv';
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(ST);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 let __db=null;
-async function db(){return __db||(__db=await idb())}
-async function get(k){const d=await db();return new Promise((res,rej)=>{const t=d.transaction(ST,'readonly').objectStore(ST).get(k);t.onsuccess=()=>res(t.result);t.onerror=()=>rej(t.error)})}
-async function putMany(obj){const d=await db();return new Promise((res,rej)=>{const tx=d.transaction(ST,'readwrite');const s=tx.objectStore(ST);Object.entries(obj).forEach(([k,v])=>s.put(v,k));tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)})}
+// iPhones can drop the app's storage connection in the background: requests then fail or simply never
+// finish. Every request has a time limit, and is tried again on a fresh connection.
+const limit=(p,ms)=>{let t;return Promise.race([p,new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('Phone storage didn’t respond')),ms)})]).finally(()=>clearTimeout(t))};
+async function db(){if(!__db){const d=await idb();d.onclose=()=>{if(__db===d)__db=null};d.onversionchange=()=>{d.close();if(__db===d)__db=null};__db=d}return __db}
+async function safely(run){
+  for(let i=0;;i++){
+    try{return await limit(db().then(run),i?15000:6000)}
+    catch(e){const d=__db;__db=null;try{d&&d.close()}catch(x){}if(i>=2)throw e}
+  }
+}
+const get=k=>safely(d=>new Promise((res,rej)=>{const t=d.transaction(ST,'readonly').objectStore(ST).get(k);t.onsuccess=()=>res(t.result);t.onerror=()=>rej(t.error)}));
+// one save at a time, in order, so a retried older save can never land on top of a newer one
+let __q=Promise.resolve();
+function putMany(obj){const r=__q.then(()=>safely(d=>new Promise((res,rej)=>{const tx=d.transaction(ST,'readwrite');const s=tx.objectStore(ST);Object.entries(obj).forEach(([k,v])=>s.put(v,k));tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error||new Error('Save was interrupted'))})));__q=r.catch(()=>{});return r}
 
 const $=html=>{const el=document.getElementById('boot');el.innerHTML=html;el.style.display='flex'};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

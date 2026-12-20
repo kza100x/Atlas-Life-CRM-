@@ -9598,6 +9598,20 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
+const PHONE_BUILD='2.10.5';
+function phoneWhy(){
+  const mac=PSTATE.mac||'your computer';
+  if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
+  if(/No internet/i.test(__pErr))return 'This phone can’t reach the internet or the connection service right now.';
+  return `Sync with ${mac} failed${__pErr?': '+__pErr:''}.`;
+}
+// tapping the badge always says what's going on
+function phonePillTap(){
+  if(PSTATE.revoked)return showToast('This phone was disconnected from Atlas on your computer. Take a screenshot of any unsynced changes before you reconnect.',null,null,6000);
+  if(!(PSTATE.token||PSTATE.rtc))return showToast('This phone isn’t connected to a computer yet.',null,null,4000);
+  if(__pSyncing)return showToast(`Trying to reach ${PSTATE.mac||'your computer'}… this can take up to 30 seconds.`,null,null,4000);
+  phoneSync(true);
+}
 async function phoneSync(manual){
   if(!PHONE||__pSyncing||!(PSTATE.token||PSTATE.rtc)||PSTATE.revoked)return;
   __pSyncing=true;__pLastTry=Date.now();__pStatus='syncing';phonePill();
@@ -9644,19 +9658,19 @@ async function phoneSync(manual){
     if(manual)showToast(changed?'Synced with '+(PSTATE.mac||'your Mac'):'Up to date with '+(PSTATE.mac||'your Mac'),null,null,2200);
   }catch(e){
     __pBaseOk=0;__pFail++;__pStatus='offline';__pErr=e.name==='AbortError'?'timed out':e.message;if(__lchan&&!__lchan.closed&&/timed out/.test(e.message))__lchan.close();
-    if(manual)showToast(`Can’t reach ${PSTATE.mac||'your Mac'} right now. Your changes are saved on this phone and will sync later.`,null,null,4000);
+    if(manual)showToast(phoneWhy()+' Your changes are kept on this phone.',null,null,6000);
   }finally{__pSyncing=false;phonePill()}
 }
 function phonePill(){
   if(!PHONE)return;
   let p=document.getElementById('phone-pill');
-  if(!p){p=document.createElement('button');p.id='phone-pill';p.type='button';p.setAttribute('data-keep','');p.onclick=()=>phoneSync(true)}
+  if(!p){p=document.createElement('button');p.id='phone-pill';p.type='button';p.setAttribute('data-keep','');p.onclick=phonePillTap}
   const host=document.getElementById('phone-top')||document.querySelector('.main');if(host&&p.parentElement!==host)host.append(p);else if(!host&&!p.parentElement)document.body.appendChild(p);
   const n=phoneDirtyCount();
   const t=PSTATE.lastSync?new Date(PSTATE.lastSync).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
   const day=PSTATE.lastSync&&new Date(PSTATE.lastSync).toDateString()!==new Date().toDateString()?new Date(PSTATE.lastSync).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' ':'';
   const [cls,label]=__pStatus==='syncing'?['syncing','Syncing…']:__pStatus==='revoked'?['error','Disconnected']:__pStatus==='offline'?['off',n?`${n} change${n>1?'s':''} waiting`:`Offline${t?' · '+day+t:''}`]:[n?'off':'',n?`${n} to sync`:`Synced${t?' · '+day+t:''}`];
-  p.className=cls;p.innerHTML=`<span class="dot"></span><span>${escapeHtml(label)}</span>`;
+  if(p.dataset.s!==cls+label){p.dataset.s=cls+label;p.className=cls;p.innerHTML=`<span class="dot"></span><span>${escapeHtml(label)}</span>`}
 }
 // keep trying: on open, when coming back to the app, when back online, shortly after edits, and every 20s
 function phoneTick(){
@@ -9721,6 +9735,7 @@ function renderPhoneDataCard(){
       <div><div class="label">Last synced</div><div style="font-size:14px;margin-top:4px;">${PSTATE.lastSync?new Date(PSTATE.lastSync).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Never'}</div></div>
       <div><div class="label">Waiting to sync</div><div style="font-size:14px;margin-top:4px;">${n?`${n} change${n>1?'s':''}`:'Nothing'}</div></div>
       ${PSTATE.rtc&&__lchan&&!__lchan.closed?`<div><div class="label">Connection</div><div style="font-size:14px;margin-top:4px;">${__lchan.relay?'Encrypted relay':'Direct'}</div></div>`:''}
+      <div><div class="label">Phone app</div><div style="font-size:14px;margin-top:4px;">${PHONE_BUILD}</div></div>
       ${__pStatus==='offline'&&__pErr?`<div><div class="label">Last attempt</div><div style="font-size:14px;margin-top:4px;">${escapeHtml(__pErr)}</div></div>`:''}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-primary" onclick="phoneSync(true)">${icon('refresh',14)} Sync now</button>
