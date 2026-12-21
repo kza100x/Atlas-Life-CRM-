@@ -9604,7 +9604,7 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
-const PHONE_BUILD='2.13.0';
+const PHONE_BUILD='2.13.1';
 function phoneWhy(){
   const mac=PSTATE.mac||'your computer';
   if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
@@ -10201,6 +10201,9 @@ function rpLines(ent){
   if(ent==='personal'||ent==='all'){
     personalFlows().inMoves.forEach(m=>{const x=isExt(m.from);if(ent==='all'&&!x&&live.has(m.from))return; // that money is already in the business's own income
       push(m.date,'in',x?(m.kind==='refund'?'Refunds':m.from==='ext:usdt'?'USDT income':m.from==='ext:crypto'?'Crypto sold for pounds':'Other income'):`${K[m.kind]||'Paid'} · ${live.has(m.from)?scopeName(m.from):'closed businesses'}`,x?(m.notes||''):scopeName(m.from),toReporting(m.toAmount,m.toCurrency),{t:'move',id:m.id})});
+    // your own money put into a business is invested; in the "all" view it never left you, unless that business is closed
+    getMoves().forEach(m=>{if(m.kind!=='capital'||m.from!=='personal'||(ent==='all'&&live.has(m.to)))return;
+      push(m.date,'inv',`Put into ${live.has(m.to)?scopeName(m.to):'closed businesses'}`,m.notes||'Put money in',toReporting(m.amount,m.currency),{t:'move',id:m.id})});
     store.get('bills:log',[]).forEach(b=>push(b.date,b.type==='Investment'?'inv':'out',b.type||'Other',b.description,billVal(b),{t:'bill',id:b.id},{posted:b.posted,type:b.type,loc:b.location}));
   }
   store.get('profiles:list',[]).filter(p=>ent===p.id||(ent==='all'&&!p.archived)).forEach(p=>{const cur=scopeCurrency(p.id),pre=ent==='all'?p.name+' · ':'';
@@ -10279,13 +10282,13 @@ function rpStatement(X){
     if(tl)line(tl,side,sets.map(s=>rpSum(s.l,side)),rpSum(C,side),'total');return true};
   sect('Income','in','Total income');sect('Expenses','out','Total expenses');
   line('Net income','in',sets.map(s=>rpSum(s.l,'in')-rpSum(s.l,'out')),rpSum(C,'in')-rpSum(C,'out'),'grand');
-  if(rpSum(L,'inv')||rpSum(C,'inv')){line('Less: money invested','out',sets.map(s=>rpSum(s.l,'inv')),rpSum(C,'inv'),'','Investment');rows[rows.length-1].inv=true;line('Left over','in',sets.map(s=>rpSum(s.l,'in')-rpSum(s.l,'out')-rpSum(s.l,'inv')),rpSum(C,'in')-rpSum(C,'out')-rpSum(C,'inv'),'grand')}
+  if(sect('Money invested','inv','Total invested')){line('Left over','in',sets.map(s=>rpSum(s.l,'in')-rpSum(s.l,'out')-rpSum(s.l,'inv')),rpSum(C,'in')-rpSum(C,'out')-rpSum(C,'inv'),'grand')}
   return {months,cols,rows,sets,cmp:!months&&!!P.pa};
 }
 const rpSpan=(a,b)=>a.slice(0,7)===b.slice(0,7)?(a.slice(8)==='01'&&trKey(trDay(b)+1).slice(8)==='01'?new Date(a+'T12:00:00').toLocaleDateString('en-GB',{month:'short',year:'numeric'}):`${+a.slice(8)}–${rpDate(b)}`):`${rpDate(a,a.slice(0,4)!==b.slice(0,4))} – ${rpDate(b)}`;
 function rpPL(X){
   const S=rpStatement(X),dp=S.months||(PHONE&&!TABLET)?0:2;
-  const rows=S.rows.map(r=>{if(r.k==='sec')return {k:'sec',cells:[r.label]};const side=r.inv?'inv':r.side;
+  const rows=S.rows.map(r=>{if(r.k==='sec')return {k:'sec',cells:[r.label]};const side=r.side;
     const cells=[escapeHtml(r.label),...r.vals.map((v,i)=>S.months&&r.g&&S.sets[i].a&&v?`<button class="rp-cell" onclick="event.stopPropagation();${escAttr(rpDrill(side,r.g,S.sets[i].a,S.sets[i].b))}">${rpM(v,dp)}</button>`:rpM(v,dp))];
     if(S.cmp){const d=r.vals[0]-r.was;cells.push(rpM(r.was,dp),rpM(d,dp),`<span class="${rpGood(d,r.side)}">${rpPct(r.vals[0],r.was)}</span>`)}
     return {k:r.k,cells,go:r.g?rpDrill(side,r.g):null}});
@@ -10403,7 +10406,7 @@ function renderPatterns(){
 HELP.trends={title:'Reports',points:[
   'Pick whose money, the period and what to compare it with. Every report uses the same three choices.',
   'Click any line to see the entries behind it, then click an entry to edit it.',
-  'Net income is income minus expenses. Money you invested is shown underneath, because it isn’t spending. Figures in brackets are negative.',
+  'Net income is income minus expenses. Money invested is shown underneath, because it isn’t spending. It includes money you put into a business with Move money, but not loans to it. Figures in brackets are negative.',
   'Comparing this tax year or month uses the same number of days last time, so a part-finished period is compared fairly.',
   'The dashed line is the overall direction, leaving out a month that isn’t finished. Unfinished months are faded.',
   'Everything together adds your businesses and personal money, and leaves out money you moved between them so nothing counts twice.',
