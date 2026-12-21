@@ -3213,8 +3213,9 @@ function renderBills(){
     const matching=filtered.filter(b=>b.type===t);
     const totalsByCur={};
     matching.forEach(b=>{const c=b.currency||'£';totalsByCur[c]=(totalsByCur[c]||0)+(b.amount||0)});
-    return{type:t,totalsByCur,count:matching.length,color:BILL_COLORS[t]};
-  }).filter(t=>t.count>0).sort((a,b)=>b.count-a.count);
+    return{type:t,totalsByCur,count:matching.length,color:BILL_COLORS[t],value:sumBills(matching)};
+  }).filter(t=>t.count>0).sort((a,b)=>a.value-b.value);
+  const byTypeMax=Math.max(...byType.map(t=>t.value),1);
 
   // Existing locations for filter dropdown
   const locations=[...new Set(bills.map(b=>b.location).filter(Boolean))].sort();
@@ -3257,10 +3258,9 @@ function renderBills(){
 
     ${byType.length>0?`<div class="stagger card" style="padding:22px;margin-bottom:16px;">
       <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:4px;">Breakdown by type</div>
-      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">${monthFilter==='all'?'All-time':monthFilter==='thisMonth'?'This month':'Last month'}${typeFilter!=='All'?` · filtered to ${typeFilter}`:''}</div>
+      <div style="font-size:12px;color:var(--bone-mute);margin-bottom:16px;">${monthFilter==='all'?'All-time':monthFilter==='thisMonth'?'This month':monthFilter==='lastMonth'?'Last month':monthFilter==='thisFy'?'This '+fy.label:'Last '+prevFy.label}${typeFilter!=='All'?` · filtered to ${typeFilter}`:''}</div>
       ${byType.map(t=>{
-        const totalCount=filtered.length;
-        const pct=totalCount>0?(t.count/totalCount)*100:0;
+        const pct=Math.max(0,t.value)/byTypeMax*100;
         const totalsStr=Object.entries(t.totalsByCur).map(([cur,v])=>`${cur}${v.toLocaleString('en-GB',{maximumFractionDigits:0})}`).join(' + ');
         return `<div style="margin-bottom:12px;">
           <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;gap:12px;">
@@ -3334,11 +3334,12 @@ function renderBillTable(filtered,allBills){
   if(filtered.length===0){
     return `<div class="empty-state">${allBills.length===0?'No bills yet — log your first one to get started.':'No bills match the current filters.'}</div>`;
   }
+  const __lim=window._billLimit||100,__n=filtered.length;filtered=filtered.slice(0,__lim);
   return `<table class="table"><thead><tr>
     <th>Date</th><th>Description</th><th>Type</th><th class="table-hide-mobile">Location</th><th style="text-align:right;">Amount</th><th></th>
   </tr></thead><tbody>
   ${filtered.map(b=>`<tr>
-    <td class="mono" style="font-size:12px;">${fmtShortDate(b.date)}</td>
+    <td class="mono" style="font-size:12px;">${fmtShortDate(b.date)}${b.date.slice(0,4)!==today().slice(0,4)?' '+b.date.slice(0,4):''}</td>
     <td>${escapeHtml(b.description||'—')}${b.notes?`<div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(b.notes)}</div>`:''}${b.recurring?'<span class="chip" style="background:rgba(122,162,255,0.15);color:#7aa2ff;border:1px solid rgba(122,162,255,0.3);margin-left:6px;">↻ '+b.recurring+'</span>':''}</td>
     <td><span class="chip" style="background:${BILL_COLORS[b.type]}20;color:${BILL_COLORS[b.type]};border:1px solid ${BILL_COLORS[b.type]}30;">${b.type}</span></td>
     <td class="table-hide-mobile" style="font-size:12.5px;color:var(--bone-dim);">${b.location?`<span style="display:inline-flex;align-items:center;gap:4px;">${icon('mapPin',11,'var(--bone-mute)')}${escapeHtml(b.location)}</span>`:'—'}</td>
@@ -3348,7 +3349,7 @@ function renderBillTable(filtered,allBills){
       <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteBill('${b.id}')">${icon('trash',13)}</button>
     </div></td>
   </tr>`).join('')}
-  </tbody></table>`;
+  </tbody></table>${__n>__lim?`<div style="padding:14px;text-align:center;"><button class="btn btn-sm" onclick="window._billLimit=${__lim}+200;rerenderBillTable()">Show more</button><div style="font-size:11px;color:var(--bone-mute);margin-top:6px;">Showing ${__lim} of ${__n.toLocaleString('en-GB')}</div></div>`:''}`;
 }
 
 function rerenderBillTable(){
@@ -5485,8 +5486,8 @@ function anaRevCostChart(txs,range,rep){
   }
   return `${renderBarChart(out)}
     <div style="display:flex;gap:16px;margin-top:8px;font-size:11.5px;color:var(--bone-mute);">
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3df5a8;margin-right:6px;vertical-align:middle;"></span>Revenue</span>
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ff5c7a;margin-right:6px;vertical-align:middle;"></span>Cost</span>
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--rp-1);margin-right:6px;vertical-align:middle;"></span>Revenue</span>
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--rp-2);margin-right:6px;vertical-align:middle;"></span>Cost</span>
       <span style="margin-left:auto;">per ${bucket}</span>
     </div>`;
 }
@@ -5494,7 +5495,8 @@ function anaByCategory(txs,type,rep,palette){
   const m={};
   txs.filter(t=>t.type===type).forEach(t=>{const k=t.category||'Uncategorised';m[k]=(m[k]||0)+rep(t)});
   const total=Object.values(m).reduce((a,b)=>a+b,0);
-  return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v],i)=>({label:k,value:v,right:`${fmtReporting(v)} · ${total>0?Math.round(v/total*100):0}%`,color:palette[i%palette.length]}));
+  const __top=Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,8);if(type==='cost')__top.reverse(); // costs run lowest to highest
+  return __top.map(([k,v],i)=>({label:k,value:v,right:`${fmtReporting(v)} · ${total>0?Math.round(v/total*100):0}%`,color:palette[i%palette.length]}));
 }
 const ANA_PAL=['#3fb4ff','#b57cff','#3df5a8','#ffb547','#7aa2ff','#ff5c7a','#5ef2e0','#c9a46a'];
 
@@ -6654,7 +6656,7 @@ function lastMonths(n){const out=[];const now=new Date();for(let i=n-1;i>=0;i--)
 // ---------- personal money in/out ----------
 function personalFlows(){
   const moves=getMoves();
-  const INCOME=['drawing','dividend','salary','refund'];
+  const INCOME=['drawing','dividend','salary','refund','income'];
   const inMoves=moves.filter(m=>m.to==='personal'&&m.from!=='personal'&&INCOME.includes(m.kind));
   const outMoves=moves.filter(m=>m.from==='personal'&&m.to!=='personal');
   const bills=store.get('bills:log',[]);
@@ -6680,7 +6682,7 @@ function renderCashflow(){
   const avgIn=__l3.reduce((a,b)=>a+b.in,0)/__n,avgOut=__l3.reduce((a,b)=>a+b.out,0)/__n;
   // bills by type this FY
   const bt={};bills.filter(b=>b.date&&inFiscalYear(b.date,fy)).forEach(b=>{const k=b.type||'Other';bt[k]=(bt[k]||0)+toReporting(b.amount||0,b.currency||'£')});
-  const btRows=Object.entries(bt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,value:v,right:`${fmtReporting(v)} · ${fyBills?Math.round(v/fyBills*100):0}%`,color:BILL_COLORS[k]||'#7d86b0'}));
+  const btRows=Object.entries(bt).sort((a,b)=>a[1]-b[1]).map(([k,v])=>({label:k,value:v,right:`${fmtReporting(v)} · ${fyBills?Math.round(v/fyBills*100):0}%`,color:BILL_COLORS[k]||'#7d86b0'}));
   // from which business
   const src={};fyIn.forEach(m=>{src[m.from]=(src[m.from]||0)+toReporting(m.toAmount,m.toCurrency)});
   const srcRows=Object.entries(src).sort((a,b)=>b[1]-a[1]).map(([s,v])=>({label:scopeName(s),value:v,right:fmtReporting(v),color:scopeColor(s)}));
@@ -6704,10 +6706,10 @@ function renderCashflow(){
     <div class="stagger grid-2-1 grid-mobile-1" style="margin-bottom:16px;">
       ${anaCard('Month by month','',`${renderBarChart(months.map(x=>({label:x.label,in:x.in,out:x.out})),['#3df5a8','#ffb547'])}
         <div style="display:flex;gap:16px;margin-top:8px;font-size:11.5px;color:var(--bone-mute);">
-          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3df5a8;margin-right:6px;vertical-align:middle;"></span>Paid to you</span>
-          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ffb547;margin-right:6px;vertical-align:middle;"></span>Bills</span></div>`)}
+          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--rp-1);margin-right:6px;vertical-align:middle;"></span>Paid to you</span>
+          <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--rp-2);margin-right:6px;vertical-align:middle;"></span>Bills</span></div>`)}
       ${anaCard(`Your income — ${escapeHtml(fy.label)}`,'Totals you’ll want for a tax return',`
-        ${[['Salary',byKind('salary')],['Dividends',byKind('dividend')],['Owner’s drawings',byKind('drawing')],['Expense refunds',byKind('refund')],['Borrowed from businesses',fyBorrowed]].map(([l,v])=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${l}</span><span class="mono">${fmtReporting(v)}</span></div>`).join('')}
+        ${[['Salary',byKind('salary')],['Dividends',byKind('dividend')],['Owner’s drawings',byKind('drawing')],['Other income',byKind('income')],['Expense refunds',byKind('refund')],['Borrowed from businesses',fyBorrowed]].map(([l,v])=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${l}</span><span class="mono">${fmtReporting(v)}</span></div>`).join('')}
         <div style="display:flex;justify-content:space-between;padding:10px 0 0;font-size:13px;"><span style="color:var(--bone-dim);">Bills this ${escapeHtml(fy.label)}</span><span class="mono" style="color:var(--gold);">${fmtReporting(fyBills)}</span></div>
         <div style="font-size:11.5px;color:var(--bone-mute);margin-top:10px;line-height:1.45;">Expense refunds and loans usually aren’t taxable income. Check with an accountant for your situation.</div>`)}
     </div>
@@ -7039,7 +7041,7 @@ function userName(){return (store.get('settings:user',{})||{}).name||''}
 function greeting(){const h=new Date().getHours();return h<5?'Working late':h<12?'Good morning':h<18?'Good afternoon':'Good evening'}
 
 // ---------- routing (overrides) ----------
-const PERSONAL_VIEWS=['today','calendar','command','profiles','daily','running','routine','bills','personalBalance','settings','cashflow','tasks','goals','renewals','people','checkin'];
+const PERSONAL_VIEWS=['today','calendar','command','profiles','daily','running','routine','bills','personalBalance','settings','cashflow','tasks','goals','renewals','people','checkin','trends','patterns'];
 function navigate(view,profileId=null){
   state.view=view;
   if(profileId)state.profileId=profileId;
@@ -7083,6 +7085,8 @@ function renderPage(){
     case'bills':return renderBills();
     case'personalBalance':return renderPersonalBalance();
     case'cashflow':return renderCashflow();
+    case'trends':return renderTrends();
+    case'patterns':return renderPatterns();
     case'settings':return renderSettings();
     default:return renderToday();
   }
@@ -7200,7 +7204,7 @@ function openHelp(key){
 }
 function helpButtonHtml(){return helpKey()?`<button type="button" class="sec-help" onclick="openHelp()" title="How this page works" aria-label="Help">?</button>`:''}
 function helpGuideCard(){
-  const groups=[['Today',['today','calendar']],['Money',['command','cashflow','bills','personalBalance','move']],['Life',['tasks','goals','people','renewals','checkin']],['Health',['routine','daily','running']],['Businesses',['profiles','dashboard','contacts','inventory','analytics','transactions','balance']],['Atlas',['settings']]];
+  const groups=[['Today',['today','calendar']],['Money',['command','cashflow','bills','trends','personalBalance','move']],['Life',['tasks','goals','people','renewals','checkin']],['Health',['routine','daily','running','patterns']],['Businesses',['profiles','dashboard','contacts','inventory','analytics','transactions','balance']],['Atlas',['settings']]];
   return `<div class="card" id="help-guide" style="padding:22px;margin-bottom:16px;">
     <div class="serif" style="font-size:18px;font-weight:500;margin-bottom:12px;">Help & guide</div>
     ${groups.map(([g,keys])=>`<div class="label" style="margin:14px 0 6px;">${g}</div>${keys.map(k=>`<details class="help-item"><summary>${escapeHtml(HELP[k].title)}</summary>${helpBody(HELP[k])}</details>`).join('')}`).join('')}
@@ -7214,9 +7218,9 @@ function navSections(){
   const S=getSections(),on=k=>S[k]!==false;
   const secs=[
     {id:'today',label:'Today',icon:'sun',tabs:[['today','Today'],['calendar','Calendar']]},
-    {id:'money',label:'Money',icon:'wallet',tabs:[['command','Overview'],on('money')&&['cashflow','Cash flow'],on('money')&&['bills','Bills'],on('money')&&['personalBalance','Net worth']]},
+    {id:'money',label:'Money',icon:'wallet',tabs:[['command','Overview'],on('money')&&['cashflow','Cash flow'],on('money')&&['bills','Bills'],on('money')&&['trends','Reports'],on('money')&&['personalBalance','Net worth']]},
     {id:'life',label:'Life',icon:'checkSquare',tabs:[on('tasks')&&['tasks','Tasks'],on('goals')&&['goals','Goals'],on('people')&&['people','People'],on('renewals')&&['renewals','Renewals'],on('checkin')&&['checkin','Check-in']]},
-    {id:'health',label:'Health',icon:'heart',tabs:[on('routine')&&['routine','Habits'],on('gym')&&['daily','Gym log'],on('running')&&['running','Running']]},
+    {id:'health',label:'Health',icon:'heart',tabs:[on('routine')&&['routine','Habits'],on('gym')&&['daily','Gym log'],on('running')&&['running','Running'],(on('routine')||on('gym'))&&['patterns','Patterns']]},
     {id:'biz',label:'Businesses',icon:'building',tabs:[['profiles','All businesses']]}
   ];
   secs.forEach(x=>x.tabs=x.tabs.filter(Boolean));
@@ -8827,7 +8831,9 @@ const W=[
  {id:'g.avgtx',g:'General',size:'kpi',label:'Average sale',r:c=>{const n=c.txs.filter(t=>t.type==='revenue').length;return anaKpi('Average sale',n?fmtReporting(c.F.rev/n):'—',{sub:`${n} sale${n===1?'':'s'}`})}},
  {id:'g.paidyou',g:'General',size:'kpi',label:'Paid to you',r:c=>{const v=getMoves().filter(m=>m.from===c.pid&&m.to==='personal'&&anaIn(m.date,c.R.from,c.R.to)).reduce((a,m)=>a+toReporting(m.amount,m.currency),0);return anaKpi('Paid to you',fmtReporting(v),{sub:'drawings, dividends, salary',accent:'var(--gold)'})}},
  {id:'g.revcost',g:'General',size:'full',label:'Revenue vs cost chart',r:c=>anaCard('Revenue vs cost','',anaRevCostChart(c.txs,c.range,c.rep))},
- {id:'g.trend',g:'General',size:'full',label:'12-month revenue trend',r:c=>anaCard('Revenue · last 12 months','',renderAreaChart(monthsSeries(c,'revenue'),'#3fb4ff'))},
+ {id:'g.trend',g:'General',size:'full',label:'12-month revenue trend',r:c=>anaCard('Revenue · last 12 months','',trBars(monthsSeries(c,'revenue'),{fmt:fmtReporting,open:true,label:'Revenue by month with trend line'}))},
+ {id:'g.costtrend',g:'General',size:'full',label:'12-month cost trend',r:c=>anaCard('Costs · last 12 months','',trBars(monthsSeries(c,'cost'),{fmt:fmtReporting,open:true,color:'#ff5c7a',label:'Costs by month with trend line'}))},
+ {id:'g.repeat',g:'General',size:'half',label:'Repeating income & costs',r:c=>{const f=t=>findRepeats(c.txsAll.filter(x=>x.type===t&&x.date<=today()).map(x=>({date:x.date,name:x.description,value:c.rep(x)}))).filter(x=>x.active).map(x=>({...x,t}));const rows=[...f('revenue'),...f('cost')];return anaCard('Repeating income & costs','',rows.length?rows.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;"><span>${escapeHtml(x.name)}<span style="color:var(--bone-mute);font-size:11.5px;margin-left:8px;">${x.every} · next around ${fmtShortDate(x.next)}</span></span><span class="mono" style="color:${x.t==='revenue'?'var(--jade)':'var(--gold)'};">${x.t==='revenue'?'+':'−'}${fmtReporting(x.typ)}</span></div>`).join(''):empty('Nothing repeating yet. It takes 3 entries at a steady gap.'))}},
  {id:'g.nettrend',g:'General',size:'full',label:'12-month profit trend',r:c=>{const m=monthsSeries(c,'net');let run=0;return anaCard('Profit · last 12 months','',renderNetWorthChart(m.map(x=>({date:x.k+'-01',net:(run+=x.value)}))))}},
  {id:'g.revcat',g:'General',size:'half',label:'Revenue by category',r:c=>anaCard('Revenue by category','',anaBars(anaByCategory(c.txs,'revenue',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No revenue in this period.'}))},
  {id:'g.costcat',g:'General',size:'half',label:'Costs by category',r:c=>anaCard('Costs by category','',anaBars(anaByCategory(c.txs,'cost',c.rep,ANA_PAL).map(r=>({...r,color:categoryColor(r.label)})),{empty:'No costs in this period.'}))},
@@ -8880,7 +8886,7 @@ const ANA_DEFAULTS={
   product:['g.rev','s.orders','s.aov','s.gm','s.stock','s.alerts','s.best','s.channels','g.revcost','s.runout','g.costcat'],
   trading:['t.pnl','t.win','t.pf','t.avg','t.dd','t.fees','t.equity','t.daily','t.bw','t.cat'],
   content:['g.rev','c.streams','c.biggest','g.cost','g.net','c.bystream','c.momentum','g.trend','g.revcost'],
-  general:['g.rev','g.cost','g.net','g.margin','g.revcost','g.revcat','g.costcat']
+  general:['g.rev','g.cost','g.net','g.margin','g.trend','g.revcost','g.repeat','g.revcat','g.costcat']
 };
 function anaAvailable(meta){const mods=getProfileModules(meta);return W.filter(w=>!w.needs||mods.includes(w.needs))}
 function anaLayout(meta){
@@ -9598,7 +9604,7 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
-const PHONE_BUILD='2.10.5';
+const PHONE_BUILD='2.12.0';
 function phoneWhy(){
   const mac=PSTATE.mac||'your computer';
   if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
@@ -10009,7 +10015,407 @@ function repairRecurringV1(){
 }
 repairRecurringV1();
 
+// ======================================================================
+// REPORTS & PATTERNS: shared data and maths
+// ======================================================================
+BILL_TYPES.splice(BILL_TYPES.indexOf('Other'),0,'Shopping','Health','Cash','Fees','Business','Investment');
+BILL_TYPES.push('Unclassified');
+Object.assign(BILL_COLORS,{Shopping:'#ff9ecb',Health:'#ff7a8a',Cash:'#a3e635',Fees:'#ff5c7a',Business:'#4f6dff',Investment:'#c9a46a',Unclassified:'#5b628a'});
+Object.assign(MOVE_KINDS,{
+  income:{label:'Income',dir:'ext',desc:'Money earned that didn’t come through one of your businesses.',pay:true},
+  loan_in:{label:'Loan or money to pay back',dir:'ext',desc:'Not income.'},
+  own_money:{label:'Your own money or a pass-through',dir:'ext',desc:'Not income.'},
+  unclassified:{label:'Not sorted yet',dir:'ext',desc:'Left out of income until you say what it was.'}
+});
+const EXT_SOURCES={'ext:usdt':'USDT','ext:crypto':'Crypto sold for pounds','ext:people':'People','ext:refund':'Refunds'};
+const isExt=s=>typeof s==='string'&&s.startsWith('ext:');
+const __scopeNameBase=scopeName,__scopeColorBase=scopeColor,__openMoveBase=openMoveModal;
+scopeName=function(s){return isExt(s)?(EXT_SOURCES[s]||'Outside Atlas'):__scopeNameBase(s)};
+scopeColor=function(s){return isExt(s)?({'ext:usdt':'#3df5a8','ext:crypto':'#ffb547','ext:people':'#7aa2ff'}[s]||'#7d86b0'):__scopeColorBase(s)};
+const EXT_KINDS=['income','refund','loan_in','own_money','unclassified'];
+openMoveModal=function(id,preset){
+  const m=id&&getMoves().find(x=>x.id===id);
+  if(!m||!isExt(m.from))return __openMoveBase(id,preset);
+  showModal('Money in',`<div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="mono" style="font-size:22px;">${m.currency}${(+m.amount).toLocaleString('en-GB',{minimumFractionDigits:2})}</div>
+    <div style="font-size:12.5px;color:var(--bone-dim);">${fmtDate(m.date)} · ${escapeHtml(scopeName(m.from))}</div>
+    <div><div class="label" style="margin-bottom:6px;">What was it?</div><select class="field" id="xm-kind">${EXT_KINDS.map(k=>`<option value="${k}" ${m.kind===k?'selected':''}>${escapeHtml(MOVE_KINDS[k].label)}</option>`).join('')}</select></div>
+    <div><div class="label" style="margin-bottom:6px;">Notes</div><input class="field" id="xm-notes" value="${escAttr(m.notes||'')}"></div></div>`,()=>{
+    const kind=document.getElementById('xm-kind').value,notes=document.getElementById('xm-notes').value.trim();
+    store.set('transfers:log',getMoves().map(x=>x.id===m.id?{...x,kind,notes}:x));return true;
+  });
+};
+
+// ---------- one-off import files (Atlas folder > Import) ----------
+function runPendingImports(){
+  if(!DESKTOP||!DESKTOP.importFiles)return;
+  let files=[];try{files=DESKTOP.importFiles()||[]}catch(e){console.error(e);return}
+  files.forEach(f=>{
+    if(!f||f.atlasImport!==1||!f.id||typeof f.add!=='object')return;
+    const done=store.get('imports:done',{})||{};if(done[f.id])return;
+    let n=0;
+    Object.entries(f.add).forEach(([key,rows])=>{
+      if(!Array.isArray(rows)||!/^(bills:log|transfers:log|profile:[a-z0-9]+:transactions)$/.test(key))return;
+      const pid=(key.match(/^profile:([a-z0-9]+):/)||[])[1];if(pid&&!store.get(`profile:${pid}:meta`))return;
+      const cur=store.get(key,[]),have=new Set(cur.map(x=>x.id)),add=rows.filter(r=>r&&r.id&&r.date&&!have.has(r.id));
+      if(add.length){store.set(key,[...cur,...add]);n+=add.length}
+    });
+    store.set('imports:done',{...done,[f.id]:new Date().toISOString()});
+    if(n)setTimeout(()=>showToast(`Added ${n.toLocaleString('en-GB')} entries: ${f.label||f.id}`,null,null,7000),1500);
+  });
+}
+
+// ---------- shared maths ----------
+const trAvg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const trMed=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function trFit(v){ // least-squares line through equally spaced points
+  const n=v.length;if(n<3)return null;const mx=(n-1)/2,my=trAvg(v);let a=0,b=0;
+  v.forEach((y,x)=>{a+=(x-mx)*(y-my);b+=(x-mx)**2});const slope=a/b;return {slope,at:x=>my+slope*(x-mx)};
+}
+const trDay=s=>Math.round(Date.parse(String(s).slice(0,10)+'T00:00:00Z')/864e5);
+const trKey=n=>new Date(n*864e5).toISOString().slice(0,10);
+const trDow=s=>(new Date(trDay(s)*864e5).getUTCDay()+6)%7;
+const TR_DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const billVal=b=>toReporting(b.amount||0,b.currency||'£');
+function trMonths(from){const out=[];let [y,m]=from.split('-').map(Number);const end=today().slice(0,7);
+  for(let i=0;i<600;i++){const k=`${y}-${String(m).padStart(2,'0')}`;if(k>end)break;out.push(k);m++;if(m>12){m=1;y++}}return out}
+const trMonthLabel=k=>new Date(k+'-15T12:00:00').toLocaleDateString('en-GB',{month:'short'});
+const trChange=(now,was)=>was>0?(now-was)/was*100:null;
+function trDelta(pct,goodUp=false){
+  if(pct===null||!isFinite(pct))return `<span style="color:var(--bone-mute);">new</span>`;
+  if(Math.abs(pct)<5)return `<span style="color:var(--bone-dim);">steady</span>`;
+  const good=(pct>0)===goodUp;return `<span style="color:${good?'var(--jade)':'var(--rust)'};">${pct>0?'▲':'▼'} ${Math.abs(pct)>=1000?'10x+':Math.round(Math.abs(pct))+'%'}</span>`;
+}
+// ---------- repeating payments ----------
+const TR_CAD=[[5,9,'Weekly',7],[12,17,'Every 2 weeks',14],[25,36,'Monthly',30.44],[80,100,'Every 3 months',91.3],[340,390,'Yearly',365.25]];
+function findRepeats(items){ // items: {date,name,value}
+  const g={};items.forEach(i=>{const k=(i.name||'').toLowerCase().replace(/[^a-z\u00c0-\uffff]+/g,' ').trim();if(!k||!(i.value>0))return;const o=g[k]||(g[k]={name:i.name,d:{},c:{}});o.d[i.date]=(o.d[i.date]||0)+i.value;o.c[i.name]=(o.c[i.name]||0)+1});
+  const now=trDay(today()),out=[];
+  Object.values(g).forEach(o=>{
+    const ds=Object.keys(o.d).sort();if(ds.length<3)return;
+    const gaps=ds.slice(1).map((d,i)=>trDay(d)-trDay(ds[i])),med=trMed(gaps),cad=TR_CAD.find(c=>med>=c[0]&&med<=c[1]);if(!cad)return;
+    if(gaps.filter(x=>Math.abs(x-med)<=Math.max(2,med*.25)).length/gaps.length<.6)return;
+    const v=ds.map(d=>o.d[d]),typ=trMed(v.slice(-6)),spread=trMed(v.map(x=>Math.abs(x-trMed(v))))/(trMed(v)||1);
+    if(spread>.35)return;
+    const last=ds[ds.length-1],since=now-trDay(last),prev=trMed(v.slice(0,-1)),lastV=v[v.length-1];
+    out.push({name:Object.entries(o.c).sort((a,b)=>b[1]-a[1])[0][0],every:cad[2],gap:cad[3],n:ds.length,typ,last,next:trKey(trDay(last)+Math.round(cad[3])),active:since<=cad[3]*1.6,month:typ*30.44/cad[3],rise:spread<.12&&Math.abs(lastV-prev)/prev>.1?(lastV-prev)/prev*100:null});
+  });
+  return out.sort((a,b)=>b.month-a.month);
+}
+const billItems=bs=>bs.filter(b=>!['Cash','Fees','Unclassified'].includes(b.type)&&!/^refund/i.test(b.description||'')).map(b=>({date:b.date,name:b.description,value:billVal(b)}));
+
+// ---------- Money > Trends ----------
+const TR_EVERY=['Food','Travel','Shopping','Health','Vehicle'];
+function everydaySpend(bills){return bills.filter(b=>TR_EVERY.includes(b.type)&&!b.posted&&billVal(b)>0&&billVal(b)<=100)}
+function weekdaySpend(bills){
+  const e=everydaySpend(bills);if(e.length<20)return null;const ds=e.map(b=>trDay(b.date)),a=Math.min(...ds),z=Math.max(...ds),active=new Set(e.map(b=>trDay(b.date)-trDow(b.date)));
+  const sum=Array(7).fill(0);e.forEach(b=>{sum[trDow(b.date)]+=billVal(b)});const n=Math.max(1,active.size);return {v:sum.map(x=>x/n),weeks:n,n:e.length,a,z};
+}
+function sortGroups(){
+  const g={};getMoves().filter(m=>m.kind==='unclassified').forEach(m=>{const n=(m.notes||'Unknown').split(' · ')[0].trim(),k='m|'+n.toLowerCase();const o=g[k]||(g[k]={k,in:true,name:n,n:0,v:0,hint:0});o.n++;o.v+=toReporting(m.toAmount,m.toCurrency);if(/looks like USDT/.test(m.notes||''))o.hint++});
+  store.get('bills:log',[]).filter(b=>b.type==='Unclassified').forEach(b=>{const n=(b.description||'Unknown').trim(),k='b|'+n.toLowerCase();const o=g[k]||(g[k]={k,name:n,n:0,v:0,hint:0});o.n++;o.v+=billVal(b)});
+  return Object.values(g).sort((a,b)=>b.v-a.v);
+}
+function sortGroup(i,val){
+  const o=(window._trGroups||[])[i];if(!o||!val)return;const nm=o.k.slice(2);
+  if(o.in){const prev=getMoves();store.set('transfers:log',prev.map(m=>m.kind==='unclassified'&&(m.notes||'Unknown').split(' · ')[0].trim().toLowerCase()===nm?{...m,kind:val}:m));render();deleteWithUndoMultiSafe('transfers:log',prev,`${o.name}: ${MOVE_KINDS[val].label}`)}
+  else{const prev=store.get('bills:log',[]);store.set('bills:log',prev.map(b=>b.type==='Unclassified'&&(b.description||'Unknown').trim().toLowerCase()===nm?{...b,type:val}:b));render();deleteWithUndoMultiSafe('bills:log',prev,`${o.name}: ${val}`)}
+}
+function deleteWithUndoMultiSafe(key,prev,msg){showToast(msg,'Undo',()=>{store.set(key,prev);render()},8000)}
+const CURSYM=()=>getFx().reporting||'£';
+
+// ---------- Health > Patterns ----------
+function patternSeries(){
+  const out=[],gym=store.get('daily:log',[]).filter(l=>l.gym&&l.date);
+  if(sectionOn('gym')&&gym.length)out.push({id:'gym',label:'Gym',color:'#3df5a8',days:[...new Set(gym.map(l=>l.date.slice(0,10)))].sort()});
+  const logs=store.get('routine:log',[]).filter(l=>l.done&&l.date);
+  if(sectionOn('routine'))getRoutineCategories().forEach(c=>{const d=[...new Set(logs.filter(l=>l.category===c.id).map(l=>l.date.slice(0,10)))].sort();if(d.length)out.push({id:c.id,label:c.label,color:c.color,days:d})});
+  const now=trDay(today());
+  out.forEach(s=>{
+    const n=s.days.map(trDay).filter(d=>d<=now);s.n=n.length;const gaps=n.slice(1).map((d,i)=>d-n[i]);s.gap=gaps.length>=2?trMed(gaps):null;s.since=n.length?now-n[n.length-1]:null;
+    s.dow=Array(7).fill(0);s.days.forEach(d=>s.dow[trDow(d)]++);
+    const best=Math.max(...s.dow);s.best=s.n>=5&&best/s.n>=.28?s.dow.indexOf(best):null;
+    s.state=s.gap===null||s.n<4?'few':s.since<=s.gap*1.5+1?'on':s.since<=s.gap*3+4?'slip':'stop';
+  });
+  return out.sort((a,b)=>b.n-a.n);
+}
+function patternLinks(){
+  const C=lget('checkins').filter(c=>c.date),gym=new Set(store.get('daily:log',[]).filter(l=>l.gym).map(l=>l.date)),out=[],need=[];
+  const cmp=(title,a,b,la,lb,min,fmt,better)=>{if(a.length<min||b.length<min){need.push([title,Math.max(0,min-a.length)+Math.max(0,min-b.length)]);return}
+    const x=trAvg(a),y=trAvg(b),d=y?(x-y)/y*100:0;out.push({title,la,lb,x:fmt(x),y:fmt(y),d,n:a.length+b.length,better})};
+  const f1=v=>v.toFixed(1),sc=k=>C.filter(c=>c[k]);
+  if(sectionOn('checkin')){
+    cmp('Mood and the gym',sc('mood').filter(c=>gym.has(c.date)).map(c=>c.mood),sc('mood').filter(c=>!gym.has(c.date)).map(c=>c.mood),'Gym days','Other days',5,f1,1);
+    const es=C.filter(c=>c.energy&&c.sleep);cmp('Energy and sleep',es.filter(c=>c.sleep>=4).map(c=>c.energy),es.filter(c=>c.sleep<=3).map(c=>c.energy),'After good sleep','After poor sleep',5,f1,1);
+  }
+  if(sectionOn('money')&&gym.size>=8){
+    const ds=[...gym].sort(),sp={};everydaySpend(store.get('bills:log',[])).forEach(b=>{sp[b.date]=(sp[b.date]||0)+billVal(b)});const a=[],b=[];
+    for(let i=trDay(ds[0]);i<=trDay(ds[ds.length-1]);i++){const k=trKey(i);(gym.has(k)?a:b).push(sp[k]||0)}
+    if(a.length>=8&&b.length>=8)cmp('Everyday spending and the gym',a,b,'Gym days','Other days',8,fmtReporting,-1);
+  }
+  return {out,need};
+}
+function gymSplits(){
+  const l=store.get('daily:log',[]).filter(x=>x.gym&&x.split&&x.date).sort((a,b)=>a.date.localeCompare(b.date));if(l.length<4)return null;
+  const c={},nx={};l.forEach((x,i)=>{c[x.split]=(c[x.split]||0)+1;if(i){const p=l[i-1].split;(nx[p]=nx[p]||{})[x.split]=(nx[p][x.split]||0)+1}});
+  const seq=Object.entries(nx).map(([p,o])=>{const t=Object.values(o).reduce((a,b)=>a+b,0),[q,n]=Object.entries(o).sort((a,b)=>b[1]-a[1])[0];return {p,q,n,t}}).filter(x=>x.n>=3&&x.n/x.t>=.6);
+  return {rows:Object.entries(c).sort((a,b)=>a[1]-b[1]),seq};
+}
+// ======================================================================
+// REPORTS (2.12.0): one report at a time, one period, one comparison, click any figure to see what's in it
+// ======================================================================
+const RP=()=>window._rp||(window._rp={tab:'summary',ent:'personal',per:'fy',cmp:'prev',view:'compare',drill:null,lim:50});
+function rpSet(o){Object.assign(RP(),o);if(!('lim' in o))RP().lim=50;render();rpTabView();if('drill' in o||'tab' in o){const m=document.querySelector('.main');if(m)m.scrollTop=0;window.scrollTo(0,0)}}
+const rpTabView=()=>setTimeout(()=>{const n=document.querySelector('.rp-tabs'),b=n&&n.querySelector('.on');if(b)n.scrollLeft=b.offsetLeft-n.offsetLeft-20},0);
+const rpIso=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
+const rpLocal=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function rpBack(iso,months){const [y,m,d]=iso.split('-').map(Number),last=new Date(Date.UTC(y,m-1-months+1,0)).getUTCDate(),end=new Date(Date.UTC(y,m,0)).getUTCDate()===d;return rpIso(y,m-1-months,end&&d>=28?last:Math.min(d,last))}
+const rpDate=(iso,yr=true)=>new Date(iso+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',...(yr?{year:'numeric'}:{})});
+const RP_PERIODS=[['month','This month'],['lastmonth','Last month'],['quarter','This quarter'],['lastquarter','Last quarter'],['fy','This tax year'],['lastfy','Last tax year'],['12m','Last 12 months'],['year','This calendar year'],['all','All time'],['custom','Custom dates']];
+function rpPeriod(first){
+  const s=RP(),T=today(),[y,m]=T.split('-').map(Number),fy=getFiscalYear(),pf=getPreviousFiscalYear(),q=Math.floor((m-1)/3)*3;let a,b=T,back=12;
+  switch(s.per){
+    case'month':a=rpIso(y,m-1,1);back=1;break;
+    case'lastmonth':a=rpIso(y,m-2,1);b=rpIso(y,m-1,0);back=1;break;
+    case'quarter':a=rpIso(y,q,1);back=3;break;
+    case'lastquarter':a=rpIso(y,q-3,1);b=rpIso(y,q,0);back=3;break;
+    case'lastfy':a=rpLocal(pf.start);b=rpLocal(pf.end);break;
+    case'12m':a=rpIso(y,m-12,1);break;
+    case'year':a=rpIso(y,0,1);break;
+    case'all':a=first||T;back=0;break;
+    case'custom':a=s.from||rpIso(y,m-1,1);b=s.to||T;if(b<a)[a,b]=[b,a];back=-1;break;
+    default:a=rpLocal(fy.start);
+  }
+  let pa=null,pb=null;
+  if(s.cmp!=='none'&&back!==0){
+    if(s.cmp==='year')back=12;
+    if(back<0){const n=trDay(b)-trDay(a)+1;pa=trKey(trDay(a)-n);pb=trKey(trDay(a)-1)}else{pa=rpBack(a,back);pb=rpBack(b,back)}
+    if(!first||pb<first||(pa<first&&trDay(pb)-trDay(first)<(trDay(pb)-trDay(pa))/2))pa=pb=null; // too little to compare with
+  }
+  return {a,b,pa,pb,short:!!pa&&pa<first,days:trDay(b)-trDay(a)+1};
+}
+// ---------- one list of money lines, whoever's books you're looking at ----------
+function rpLines(ent){
+  const out=[],push=(date,side,group,name,value,ref,extra)=>{if(date&&date<=today())out.push({date:String(date).slice(0,10),side,group,name:name||group,value,ref,...extra})};
+  const live=new Set(store.get('profiles:list',[]).filter(p=>!p.archived).map(p=>p.id)),K={drawing:'Drawings',dividend:'Dividends',salary:'Salary',refund:'Expense refunds'};
+  if(ent==='personal'||ent==='all'){
+    personalFlows().inMoves.forEach(m=>{const x=isExt(m.from);if(ent==='all'&&!x&&live.has(m.from))return; // that money is already in the business's own income
+      push(m.date,'in',x?(m.kind==='refund'?'Refunds':m.from==='ext:usdt'?'USDT income':m.from==='ext:crypto'?'Crypto sold for pounds':'Other income'):`${K[m.kind]||'Paid'} · ${live.has(m.from)?scopeName(m.from):'closed businesses'}`,x?(m.notes||''):scopeName(m.from),toReporting(m.toAmount,m.toCurrency),{t:'move',id:m.id})});
+    store.get('bills:log',[]).forEach(b=>push(b.date,b.type==='Investment'?'inv':'out',b.type||'Other',b.description,billVal(b),{t:'bill',id:b.id},{posted:b.posted,type:b.type,loc:b.location}));
+  }
+  store.get('profiles:list',[]).filter(p=>ent===p.id||(ent==='all'&&!p.archived)).forEach(p=>{const cur=scopeCurrency(p.id),pre=ent==='all'?p.name+' · ':'';
+    store.get(`profile:${p.id}:transactions`,[]).forEach(t=>{if(ent==='all'&&t.type==='cost'&&t.category==='Salaries'&&t.transferId)return;push(t.date,t.type==='revenue'?'in':'out',pre+(t.category||'Uncategorised'),t.description,toReporting(t.amount||0,t.currency||cur),{t:'tx',id:t.id,pid:p.id})})});
+  return out;
+}
+const rpIn=(L,a,b)=>a?L.filter(x=>x.date>=a&&x.date<=b):[];
+const rpSum=(L,side)=>L.reduce((t,x)=>x.side===side?t+x.value:t,0);
+function rpGroups(L,side){const g={};L.forEach(x=>{if(x.side===side)g[x.group]=(g[x.group]||0)+x.value});return g}
+// ---------- figures ----------
+const r2=v=>Math.round(v*100)/100;
+function rpM(v,dp=2){v=dp?r2(v):Math.round(v);if(!v)return '–';const s=Math.abs(v).toLocaleString('en-GB',{minimumFractionDigits:dp,maximumFractionDigits:dp});return v<0?`(${s})`:s}
+const rpBig=v=>`${v<0?'−':''}${CURSYM()}${Math.abs(v).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+function rpPct(now,was){if(!was)return now?'New':'–';const p=(now-was)/Math.abs(was)*100;return Math.abs(p)>=1000?'>999%':`${p>0?'+':p<0?'−':''}${Math.abs(p).toFixed(0)}%`}
+// ---------- charts: HTML bars, so labels stay crisp at any width ----------
+function rpNice(max){if(max<=0)return 1;const p=10**Math.floor(Math.log10(max)),n=max/p;return (n<=1?1:n<=1.5?1.5:n<=2?2:n<=3?3:n<=4?4:n<=5?5:n<=6?6:n<=8?8:10)*p}
+const rpAxis=(v,money)=>money?(v>=1000?`${CURSYM()}${+(v/1000).toFixed(1)}k`:`${CURSYM()}${+v.toFixed(v<10&&v%1?1:0)}`):String(+v.toFixed(1));
+function rpChart(rows,series,{h=260,money=true,open=false,trend=null,trendFrom=0,label='',fmt=null,go=null}={}){
+  // rows: {label,title,k:[values]}, series: [{name,color}]
+  const all=rows.flatMap(r=>r.k);if(!rows.length||!all.some(v=>v))return `<div class="rp-empty">Nothing recorded in this period.</div>`;
+  const max=rpNice(Math.max(...all,0)),every=Math.ceil(rows.length/(PHONE&&!TABLET?5:12)),f=fmt||(v=>money?rpBig(v):String(v)),n=rows.length;
+  const z=n-(open?1:0),first=Math.max(trendFrom,rows.findIndex(r=>r.k[trend||0])),fit=trend!==null&&first>=0?trFit(rows.slice(first,z).map(r=>r.k[trend])):null,Y=v=>100-Math.max(0,Math.min(1,v/max))*100;
+  return `<div class="rp-chart" role="img" aria-label="${escAttr(label)}">
+    ${series.length>1||fit?`<div class="rp-legend">${series.length>1?series.map(s=>`<span><i style="background:${s.color}"></i>${escapeHtml(s.name)}</span>`).join(''):''}${fit?'<span><i class="rp-dash"></i>Trend</span>':''}</div>`:''}
+    <div class="rp-plot" style="height:${h}px"><div class="rp-grid">${[1,.5,0].map(q=>`<div style="top:${(1-q)*100}%"><span>${rpAxis(max*q,money)}</span></div>`).join('')}</div>
+    <div class="rp-cols">${rows.map((r,i)=>`<div class="rp-col${open&&i===n-1?' open':''}${i<n/4?' l':i>=n*3/4?' r':''}${go?' go':''}" tabindex="0" ${go?`onclick="${escAttr(go(r,i))}"`:''}><div class="rp-bars">${r.k.map((v,j)=>`<b style="height:${Math.max(0,Math.min(1,v/max))*100}%;background:${series[j].color}"></b>`).join('')}</div><div class="rp-tip"><strong>${escapeHtml(r.title||r.label)}${open&&i===n-1?' (so far)':''}</strong>${r.k.map((v,j)=>`<span>${series.length>1?`<i style="background:${series[j].color}"></i>`:''}${escapeHtml(series[j].name)}<em>${escapeHtml(f(v))}</em></span>`).join('')}${r.extra||''}</div></div>`).join('')}</div>
+    ${fit?`<svg class="rp-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="${(first+.5)/n*100}" y1="${Y(fit.at(0))}" x2="${(z-.5)/n*100}" y2="${Y(fit.at(z-1-first))}"/></svg>`:''}</div>
+    <div class="rp-x">${rows.map((r,i)=>`<span>${(n-1-i)%every===0?escapeHtml(r.label):''}</span>`).join('')}</div></div>`;
+}
+function rpBuckets(P){
+  const out=[];
+  if(P.days<=31){for(let d=trDay(P.a);d<=trDay(P.b);d++){const k=trKey(d);out.push({a:k,b:k,label:rpDate(k,false),title:rpDate(k)})}return {rows:out,kind:'day'}}
+  if(P.days<=100){for(let d=trDay(P.a)-trDow(P.a);d<=trDay(P.b);d+=7){const a=trKey(d),b=trKey(d+6);out.push({a,b,label:rpDate(a,false),title:'Week of '+rpDate(a)})}return {rows:out,kind:'week'}}
+  let [y,m]=P.a.split('-').map(Number);const many=P.days>400;
+  for(;;){const a=rpIso(y,m-1,1);if(a>P.b)break;const b=rpIso(y,m,0);out.push({a,b,k:a.slice(0,7),label:new Date(a+'T12:00:00').toLocaleDateString('en-GB',{month:'short',...(many?{year:'2-digit'}:{})}),title:new Date(a+'T12:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})});m++;if(m>12){m=1;y++}}
+  return {rows:out,kind:'month'};
+}
+const rpCut=(b,P)=>[b.a<P.a?P.a:b.a,b.b>P.b?P.b:b.b];
+// older chart calls across Atlas now draw with the same crisp chart
+renderBarChart=function(data,colors=[]){
+  if(!data||!data.length)return `<div class="rp-empty">Nothing recorded in this period.</div>`;
+  const keys=Object.keys(data[0]).filter(k=>k!=='label'),N={in:'Paid to you',out:'Bills',revenue:'Revenue',cost:'Cost',gain:'Up',loss:'Down'};
+  return rpChart(data.map(d=>({label:d.label,k:keys.map(k=>+d[k]||0)})),keys.map((k,i)=>({name:N[k]||k,color:k==='gain'||k==='loss'?colors[i]||['#3df5a8','#ff5c7a'][i]:['var(--rp-1)','var(--rp-2)'][i]||colors[i]})),{h:200}).replace(/<div class="rp-legend">.*?<\/div>/,'');
+};
+function trBars(rows,{color=null,open=false,fmt=null,label=''}={}){return rpChart(rows.map(r=>({label:r.label,title:r.title,k:[r.value]})),[{name:'Total',color:color==='#ff5c7a'?'var(--rp-2)':'var(--rp-1)'}],{h:220,open,trend:0,label,fmt})}
+// ---------- tables ----------
+// cols: {h, c: 'num'|'' , m: hide on phone}; rows: {cells, k: 'sec'|'total'|'grand'|'', go}
+function rpTable(cols,rows,cls=''){
+  return `<div class="rp-scroll ${cls}"><table class="rp-t" data-m="1"><thead><tr>${cols.map(c=>`<th class="${c.c||''}${c.m?' rp-m':''}" scope="col">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>r.k==='sec'?`<tr class="sec"><td colspan="${cols.length}">${r.cells[0]}</td></tr>`:`<tr class="${r.k||''}${r.go?' go':''}" ${r.go?`onclick="${escAttr(r.go)}" tabindex="0" onkeydown="if(event.key==='Enter')this.click()"`:''}>${r.cells.map((x,i)=>`<td class="${cols[i].c||''}${cols[i].m?' rp-m':''}">${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const rpPanel=(t,body,right='')=>`<section class="rp-panel">${t?`<header><h2>${t}</h2>${right}</header>`:''}${body}</section>`;
+const rpDrill=(side,group,a,b)=>`rpSet({drill:${JSON.stringify({side,group,a:a||null,b:b||null})}})`;
+const rpGood=(d,side)=>Math.abs(d)<.005?'':(d>0)===(side!=='out')?'up':'dn';
+// ---------- reports ----------
+function rpSummary(X){
+  const {L,P,C,B}=X,inc=rpSum(L,'in'),exp=rpSum(L,'out'),inv=rpSum(L,'inv'),pi=rpSum(C,'in'),pe=rpSum(C,'out'),mo=Math.max(1,P.days/30.44);
+  const cell=(l,v,was,side)=>`<div><span>${l}</span><strong class="${v<0?'neg':''}">${rpBig(v)}</strong>${P.pa?`<small><b class="${rpGood(v-was,side)}">${rpPct(v,was)}</b> from ${rpBig(was)}</small>`:''}</div>`;
+  const rows=B.rows.map(b=>{const [a,z]=rpCut(b,P),l=rpIn(L,a,z),i=rpSum(l,'in'),e=rpSum(l,'out');return {label:b.label,title:b.title,k:[i,e],extra:`<span class="t">Net<em>${rpBig(i-e)}</em></span>`}});
+  const now={...rpGroups(L,'out')},was=rpGroups(C,'out');
+  const top=Object.entries(now).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,6).reverse();
+  const mv=[...new Set([...Object.keys(now),...Object.keys(was)])].map(g=>[g,now[g]||0,was[g]||0]).filter(x=>Math.abs(x[1]-x[2])>=1).sort((a,b)=>Math.abs(b[1]-b[2])-Math.abs(a[1]-a[2])).slice(0,6);
+  return `<div class="rp-kpis">${cell('Income',inc,pi,'in')}${cell('Expenses',exp,pe,'out')}${cell('Net income',inc-exp,pi-pe,'in')}${cell('Average monthly expenses',exp/mo,P.pa?pe/mo:0,'out')}</div>
+    ${rpPanel('Income and expenses',rpChart(rows,[{name:'Income',color:'var(--rp-1)'},{name:'Expenses',color:'var(--rp-2)'}],{open:P.b===today()&&B.kind!=='day',label:'Income and expenses over the period'}))}
+    <div class="rp-2">${rpPanel('Largest expenses',top.length?rpTable([{h:'Type'},{h:`Amount (${CURSYM()})`,c:'num'},{h:'Share',c:'num'}],top.map(([g,v])=>({cells:[escapeHtml(g),rpM(v),exp>0?Math.round(v/exp*100)+'%':'–'],go:rpDrill('out',g)}))):'<div class="rp-empty">No expenses in this period.</div>',`<button class="rp-link" onclick="rpSet({tab:'expenses',drill:null})">All expenses</button>`)}
+    ${rpPanel('Biggest changes',!P.pa?'<div class="rp-empty">Choose a comparison to see what changed.</div>':mv.length?rpTable([{h:'Type'},{h:'Before',c:'num'},{h:'Now',c:'num'},{h:'Change',c:'num'}],mv.map(([g,n,w])=>({cells:[escapeHtml(g),rpM(w,0),rpM(n,0),`<span class="${rpGood(n-w,'out')}">${n>w?'+':'−'}${Math.abs(Math.round(n-w)).toLocaleString('en-GB')}</span>`],go:rpDrill('out',g)}))):'<div class="rp-empty">No real changes.</div>')}</div>`;
+}
+// the statement is built once, then shown, exported to CSV or printed to PDF
+function rpStatement(X){
+  const {L,C,P,B}=X,months=RP().view==='months'&&B.kind==='month'&&B.rows.length<=24,cols=[{h:''}],sets=[];
+  if(months)B.rows.forEach(b=>{const [a,z]=rpCut(b,P);cols.push({h:b.label+(B.rows.length>12?'':''),c:'num'});sets.push({l:rpIn(L,a,z),a,b:z})});
+  cols.push({h:months?'Total':rpSpan(P.a,P.b),c:'num tot'});sets.push({l:L});
+  if(!months&&P.pa){cols.push({h:rpSpan(P.pa,P.pb),c:'num'});cols.push({h:'Change',c:'num',m:true});cols.push({h:'%',c:'num'})}
+  const rows=[],line=(label,side,vals,was,k,g)=>rows.push({label,side,vals,was,k,g});
+  const sect=(title,side,tl)=>{const cur=rpGroups(L,side),old=rpGroups(C,side),gs=[...new Set([...Object.keys(cur),...(months?[]:Object.keys(old))])].sort((a,b)=>(cur[a]||0)-(cur[b]||0)||(old[a]||0)-(old[b]||0));if(!gs.length&&side==='inv')return false;
+    if(title)rows.push({label:title,k:'sec'});gs.forEach(g=>line(g,side,sets.map(s=>s.l.reduce((t,x)=>x.side===side&&x.group===g?t+x.value:t,0)),old[g]||0,'',g));
+    if(tl)line(tl,side,sets.map(s=>rpSum(s.l,side)),rpSum(C,side),'total');return true};
+  sect('Income','in','Total income');sect('Expenses','out','Total expenses');
+  line('Net income','in',sets.map(s=>rpSum(s.l,'in')-rpSum(s.l,'out')),rpSum(C,'in')-rpSum(C,'out'),'grand');
+  if(rpSum(L,'inv')||rpSum(C,'inv')){line('Less: money invested','out',sets.map(s=>rpSum(s.l,'inv')),rpSum(C,'inv'),'','Investment');rows[rows.length-1].inv=true;line('Left over','in',sets.map(s=>rpSum(s.l,'in')-rpSum(s.l,'out')-rpSum(s.l,'inv')),rpSum(C,'in')-rpSum(C,'out')-rpSum(C,'inv'),'grand')}
+  return {months,cols,rows,sets,cmp:!months&&!!P.pa};
+}
+const rpSpan=(a,b)=>a.slice(0,7)===b.slice(0,7)?(a.slice(8)==='01'&&trKey(trDay(b)+1).slice(8)==='01'?new Date(a+'T12:00:00').toLocaleDateString('en-GB',{month:'short',year:'numeric'}):`${+a.slice(8)}–${rpDate(b)}`):`${rpDate(a,a.slice(0,4)!==b.slice(0,4))} – ${rpDate(b)}`;
+function rpPL(X){
+  const S=rpStatement(X),dp=S.months||(PHONE&&!TABLET)?0:2;
+  const rows=S.rows.map(r=>{if(r.k==='sec')return {k:'sec',cells:[r.label]};const side=r.inv?'inv':r.side;
+    const cells=[escapeHtml(r.label),...r.vals.map((v,i)=>S.months&&r.g&&S.sets[i].a&&v?`<button class="rp-cell" onclick="event.stopPropagation();${escAttr(rpDrill(side,r.g,S.sets[i].a,S.sets[i].b))}">${rpM(v,dp)}</button>`:rpM(v,dp))];
+    if(S.cmp){const d=r.vals[0]-r.was;cells.push(rpM(r.was,dp),rpM(d,dp),`<span class="${rpGood(d,r.side)}">${rpPct(r.vals[0],r.was)}</span>`)}
+    return {k:r.k,cells,go:r.g?rpDrill(side,r.g):null}});
+  const can=X.B.kind==='month'&&X.B.rows.length<=24;
+  return rpPanel(`Income and expenses <small>All figures in ${CURSYM()}</small>`,rpTable(S.cols,rows,S.months?'wide':''),can?trSeg2([['compare','Compare'],['months','By month']],RP().view,'view'):'');
+}
+const trSeg2=(o,cur,key)=>`<div class="rp-seg">${o.map(([v,l])=>`<button class="${cur===v?'on':''}" onclick="rpSet({${key}:'${v}'})">${l}</button>`).join('')}</div>`;
+function rpExpenses(X){
+  const {L,C,P,B}=X,g=rpGroups(L,'out'),w=rpGroups(C,'out'),tot=rpSum(L,'out'),mo=Math.max(1,P.days/30.44),max=Math.max(...Object.values(g),1);
+  const gs=[...new Set([...Object.keys(g),...Object.keys(w)])].sort((a,b)=>(g[a]||0)-(g[b]||0));
+  const chart=B.rows.map(b=>{const [a,z]=rpCut(b,P);return {label:b.label,title:b.title,k:[rpSum(rpIn(L,a,z),'out')]}});
+  const cols=[{h:'Type'},{h:'',c:'bar',m:true},{h:'Share',c:'num',m:true},{h:'A month',c:'num',m:true},...(P.pa?[{h:'Before',c:'num',m:true},{h:'Change',c:'num'}]:[]),{h:`Amount (${CURSYM()})`,c:'num tot'}];
+  const row=(l,v,was,k,go)=>({k,go,cells:[escapeHtml(l),k?'':`<i class="rp-bar"><u style="width:${Math.max(0,v)/max*100}%"></u></i>`,tot>0?(v/tot*100).toFixed(v/tot<.1?1:0)+'%':'–',rpM(v/mo),...(P.pa?[rpM(was),`<span class="${rpGood(v-was,'out')}">${rpPct(v,was)}</span>`]:[]),rpM(v)]});
+  return rpPanel('Expenses over time',rpChart(chart,[{name:'Expenses',color:'var(--rp-2)'}],{h:220,open:P.b===today()&&B.kind!=='day',trend:B.kind==='month'?0:null,trendFrom:P.a.slice(8)!=='01'&&B.kind==='month'?1:0,label:'Expenses over the period with trend line'}))
+    +rpPanel('Expenses by type',gs.length?rpTable(cols,[...gs.map(k=>row(k,g[k]||0,w[k]||0,'',rpDrill('out',k))),row('Total expenses',tot,rpSum(C,'out'),'grand')]):'<div class="rp-empty">No expenses in this period.</div>','<small>Lowest to highest</small>');
+}
+function rpRecurring(X){
+  const items=side=>X.all.filter(x=>x.side===side&&!['Cash','Fees','Unclassified'].includes(x.type)&&!/^refund/i.test(x.name)&&x.ref.t!=='move').map(x=>({date:x.date,name:x.name,value:x.value}));
+  const all=[...findRepeats(items('out')).map(r=>({...r,s:'out'})),...findRepeats(items('in')).map(r=>({...r,s:'in'}))],act=all.filter(r=>r.active).sort((a,b)=>a.next.localeCompare(b.next)),old=all.filter(r=>!r.active).sort((a,b)=>b.last.localeCompare(a.last));
+  const cols=[{h:'Payment'},{h:'How often',m:true},{h:'Last paid',m:true},{h:'Next expected'},{h:`Amount (${CURSYM()})`,c:'num'},{h:'A year',c:'num',m:true}];
+  const row=(r,on)=>({cells:[escapeHtml(r.name)+(r.s==='in'?' <small>money in</small>':'')+(r.rise?` <small class="${rpGood(r.rise,r.s)}">${r.rise>0?'+':'−'}${Math.round(Math.abs(r.rise))}% last time</small>`:''),r.every,rpDate(r.last),on?(r.next<today()?`<span class="dn">Late, ${rpDate(r.next,false)}</span>`:rpDate(r.next)):'<span class="mut">Not seen since</span>',rpM(r.typ),rpM(r.month*12)]});
+  const y=act.filter(r=>r.s==='out').reduce((a,r)=>a+r.month*12,0),wd=X.ent==='personal'||X.ent==='all'?weekdaySpend(rpIn(X.all,X.P.a,X.P.b).filter(x=>x.ref.t==='bill').map(x=>({type:x.type,posted:x.posted,amount:x.value,currency:getFx().reporting,date:x.date}))):null;
+  return rpPanel('Regular payments',act.length?rpTable(cols,[...act.map(r=>row(r,1)),...(y?[{k:'grand',cells:['Total going out','','','',rpM(y/12)+' <small>a month</small>',rpM(y)]}]:[])]):'<div class="rp-empty">None active. Atlas needs to see a similar payment at a steady gap 3 times.</div>')
+    +(old.length?rpPanel('No longer seen',rpTable(cols,old.map(r=>row(r,0)))):'')
+    +(wd?rpPanel('Everyday spending by day of the week <small>average per week</small>',rpChart(wd.v.map((v,i)=>({label:TR_DAYS[i],title:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i],k:[v]})),[{name:'Average',color:'var(--rp-2)'}],{h:180,label:'Everyday spending by day of the week'})):'');
+}
+function rpSort(){
+  const g=sortGroups();window._trGroups=g;
+  if(!g.length)return rpPanel('','<div class="rp-empty">Everything is sorted.</div>');
+  const block=(inn)=>{const l=g.map((o,i)=>[o,i]).filter(([o])=>!!o.in===inn);if(!l.length)return '';
+    const pick=(o,i)=>`<select class="field rp-sel" aria-label="What was ${escAttr(o.name)}?" onchange="sortGroup(${i},this.value)"><option value="">What was it?</option>${(inn?['income','refund','loan_in','own_money']:BILL_TYPES.filter(t=>t!=='Unclassified')).map(k=>`<option value="${k}">${escapeHtml(inn?MOVE_KINDS[k].label:k)}</option>`).join('')}</select>`,small=PHONE&&!TABLET;
+    return rpPanel(inn?'Money in':'Money out',rpTable([{h:'Name'},{h:'Payments',c:'num',m:true},{h:`Amount (${CURSYM()})`,c:'num'},...(small?[]:[{h:'Sort as',c:'num'}])],[...l.map(([o,i])=>({cells:[escapeHtml(o.name)+(o.hint?` <small>${o.hint} match USDT you sent</small>`:'')+(small?`<div style="margin-top:8px;">${pick(o,i)}</div>`:''),o.n,rpM(o.v),...(small?[]:[pick(o,i)])]})),{k:'grand',cells:['Total',l.reduce((a,[o])=>a+o.n,0),rpM(l.reduce((a,[o])=>a+o.v,0)),...(small?[]:[''])]}]));
+  };
+  return block(false)+block(true);
+}
+function rpDetail(X){
+  const s=RP(),d=s.drill,all=X.all.filter(x=>x.side===d.side&&x.group===d.group),a=d.a||X.P.a,b=d.b||X.P.b,l=rpIn(all,a,b).sort((x,y)=>y.date.localeCompare(x.date)||y.value-x.value),tot=l.reduce((t,x)=>t+x.value,0),cmp=d.a?[]:rpIn(all,X.P.pa,X.P.pb),pt=cmp.reduce((t,x)=>t+x.value,0),by={};
+  l.forEach(x=>{const o=by[x.name]||(by[x.name]={n:0,v:0});o.n++;o.v+=x.value});const names=Object.entries(by).sort((p,q)=>q[1].v-p[1].v).slice(0,8).reverse(),col=d.side==='in'?'var(--rp-1)':'var(--rp-2)';
+  const chart=X.B.rows.map(r=>{const [p,q]=rpCut(r,X.P);return {label:r.label,title:r.title,k:[rpIn(all,p,q).reduce((t,x)=>t+x.value,0)]}});
+  const open=x=>x.ref.t==='bill'?`openBillModal('${x.ref.id}')`:x.ref.t==='move'?`openMoveModal('${x.ref.id}')`:`navigate('transactions','${x.ref.pid}');setTimeout(()=>openTxModal('${x.ref.id}'),60)`;
+  const sh=l.slice(0,s.lim);
+  return `<div class="rp-crumb"><button class="rp-link" onclick="rpSet({drill:null})">← Back to report</button></div>
+    <div class="rp-kpis three"><div><span>${escapeHtml(d.group)}</span><strong>${rpBig(tot)}</strong><small>${!d.a&&X.P.pa?`<b class="${rpGood(tot-pt,d.side)}">${rpPct(tot,pt)}</b> from ${rpBig(pt)}`:rpSpan(a,b)}</small></div><div><span>Entries</span><strong>${l.length.toLocaleString('en-GB')}</strong></div><div><span>Average entry</span><strong>${rpBig(l.length?tot/l.length:0)}</strong></div></div>
+    ${d.a?'':rpPanel(escapeHtml(d.group)+' over time',rpChart(chart,[{name:d.group,color:col}],{h:200,open:X.P.b===today()&&X.B.kind!=='day',trend:X.B.kind==='month'?0:null,label:d.group+' over time with trend line'}))}
+    ${names.length>1?rpPanel('Where it went'.replace('went',d.side==='in'?'came from':'went'),rpTable([{h:'Name'},{h:'Times',c:'num'},{h:'Average',c:'num',m:true},{h:`Amount (${CURSYM()})`,c:'num'}],names.map(([n,o])=>({cells:[escapeHtml(n),o.n,rpM(o.v/o.n),rpM(o.v)]})))):''}
+    ${rpPanel('Transactions',l.length?rpTable([{h:'Date'},{h:'Details'},{h:'Place',m:true},{h:`Amount (${CURSYM()})`,c:'num'}],[...sh.map(x=>({cells:[`<span class="nw">${rpDate(x.date)}</span>`,escapeHtml(x.name),escapeHtml(x.loc||''),rpM(x.value)],go:open(x)})),{k:'grand',cells:['Total','','',rpM(tot)]}])+(l.length>s.lim?`<div class="rp-more"><button class="btn btn-sm" onclick="rpSet({lim:${s.lim+200}})">Show more</button><small>${s.lim} of ${l.length.toLocaleString('en-GB')}</small></div>`:''):'<div class="rp-empty">No entries.</div>')}`;
+}
+const RP_TABS=[['summary','Summary'],['pl','Income & expenses'],['expenses','Expenses by type'],['recurring','Regular payments'],['sort','To sort']];
+function rpData(){
+  const s=RP();if(s.ent!=='personal'&&s.ent!=='all'&&!store.get(`profile:${s.ent}:meta`))s.ent='personal';
+  const all=rpLines(s.ent),first=all.length?all.reduce((m,x)=>x.date<m?x.date:m,all[0].date):null,P=rpPeriod(first);
+  return {ent:s.ent,all,first,P,B:rpBuckets(P),L:rpIn(all,P.a,P.b),C:rpIn(all,P.pa,P.pb)};
+}
+function renderTrends(){
+  const s=RP(),X=rpData(),P=X.P,n=sortGroups().length,tabs=RP_TABS.filter(t=>t[0]!=='sort'||n);if(!tabs.some(t=>t[0]===s.tab))s.tab='summary';
+  const ents=[['personal','You (personal)'],...store.get('profiles:list',[]).filter(p=>!p.archived).map(p=>[p.id,p.name]),['all','Everything together']];
+  const sel=(k,o,l)=>`<label><span>${l}</span><select class="field" onchange="rpSet({${k}:this.value,drill:null})">${o.map(([v,t])=>`<option value="${escAttr(v)}" ${s[k]===v?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select></label>`;
+  const un=getMoves().filter(m=>m.kind==='unclassified'&&m.date>=P.a&&m.date<=P.b).reduce((a,m)=>a+toReporting(m.toAmount,m.toCurrency),0),pers=s.ent==='personal'||s.ent==='all',nosort=s.tab!=='sort';
+  const notes=[];if(nosort&&!s.drill){if(P.short)notes.push(`The comparison is incomplete: your records start on ${rpDate(X.first)}.`);if(pers&&un>0&&['summary','pl'].includes(s.tab))notes.push(`${rpBig(un)} received in this period isn’t in income because it hasn’t been sorted. <button class="rp-link" onclick="rpSet({tab:'sort',drill:null})">Sort it</button>`)}
+  const body=s.drill&&nosort?rpDetail(X):s.tab==='pl'?rpPL(X):s.tab==='expenses'?rpExpenses(X):s.tab==='recurring'?rpRecurring(X):s.tab==='sort'?rpSort():rpSummary(X);
+  return `<div class="page" style="max-width:1200px;"><div class="rp">
+    <div class="rp-head"><h1 class="serif">Reports</h1>${nosort?`<div class="rp-exp"><button class="btn btn-sm" onclick="rpExport('csv')">Export CSV</button><button class="btn btn-sm" onclick="rpExport('pdf')">Export PDF</button></div>`:''}</div>
+    <nav class="rp-tabs" aria-label="Reports">${tabs.map(([k,l])=>`<button class="${s.tab===k?'on':''}" onclick="rpSet({tab:'${k}',drill:null})">${l}${k==='sort'?` <i>${n}</i>`:''}</button>`).join('')}</nav>
+    ${nosort?`<div class="rp-filters">${sel('ent',ents,'For')}${sel('per',RP_PERIODS,'Period')}${s.per==='custom'?`<label><span>From</span><input class="field" type="date" value="${P.a}" onchange="rpSet({from:this.value,drill:null})"></label><label><span>To</span><input class="field" type="date" value="${P.b}" onchange="rpSet({to:this.value,drill:null})"></label>`:''}${s.per==='all'||s.tab==='recurring'?'':sel('cmp',[['prev','Previous period'],['year','Same dates last year'],['none','Nothing']],'Compare with')}<div class="rp-span">${rpSpan(P.a,P.b)}${P.pa&&s.tab!=='recurring'?`<small>against ${rpSpan(P.pa,P.pb)}</small>`:''}</div></div>`:''}
+    ${notes.length?`<div class="rp-notes">${notes.map(x=>`<p>${x}</p>`).join('')}</div>`:''}
+    ${!X.all.length&&nosort?rpPanel('','<div class="rp-empty">Nothing recorded here yet.</div>'):body}</div></div>`;
+}
+// ---------- export what's on screen ----------
+function rpSheet(){
+  const s=RP(),X=rpData(),P=X.P,plain=v=>r2(v),ent=s.ent==='personal'?'Personal':s.ent==='all'?'Everything together':scopeName(s.ent);let title,head,rows;
+  if(s.drill){const d=s.drill,l=rpIn(X.all.filter(x=>x.side===d.side&&x.group===d.group),d.a||P.a,d.b||P.b).sort((a,b)=>a.date.localeCompare(b.date));title=d.group;head=['Date','Details','Amount'];rows=[...l.map(x=>[x.date,x.name,plain(x.value)]),['Total','',plain(l.reduce((t,x)=>t+x.value,0)),'grand']]}
+  else if(s.tab==='expenses'){const g=rpGroups(X.L,'out'),w=rpGroups(X.C,'out'),k=[...new Set([...Object.keys(g),...Object.keys(w)])].sort((a,b)=>(g[a]||0)-(g[b]||0));title='Expenses by type';head=['Type',rpSpan(P.a,P.b),...(P.pa?[rpSpan(P.pa,P.pb)]:[])];rows=[...k.map(t=>[t,plain(g[t]||0),...(P.pa?[plain(w[t]||0)]:[])]),['Total expenses',plain(rpSum(X.L,'out')),...(P.pa?[plain(rpSum(X.C,'out'))]:[]),'grand']]}
+  else if(s.tab==='recurring'){const r=findRepeats(X.all.filter(x=>x.side==='out'&&!['Cash','Fees','Unclassified'].includes(x.type)&&!/^refund/i.test(x.name)).map(x=>({date:x.date,name:x.name,value:x.value})));title='Regular payments';head=['Payment','How often','Last paid','Next expected','Amount'];rows=r.map(x=>[x.name,x.every,x.last,x.active?x.next:'Not seen since',plain(x.typ)])}
+  else{const S=rpStatement(X);title='Income and expenses';head=['',...S.cols.slice(1).filter(c=>c.h!=='%').map(c=>c.h)];rows=S.rows.map(r=>r.k==='sec'?[r.label,...head.slice(1).map(()=>''),'sec']:[r.label,...r.vals.map(plain),...(S.cmp?[plain(r.was),plain(r.vals[0]-r.was)]:[]),r.k||''])}
+  const w=head.length;return {title,ent,span:rpSpan(P.a,P.b),head,rows:rows.map(r=>({c:r.slice(0,w),k:r[w]||''}))};
+}
+function rpExport(kind){
+  const S=rpSheet(),file=`${S.title} ${S.ent} ${today()}`.replace(/[^\w ]+/g,'').replace(/\s+/g,'-').toLowerCase();
+  if(kind==='csv')return downloadFile('\ufeff'+[[S.title],[S.ent,S.span],[],S.head,...S.rows.map(r=>r.c)].map(r=>r.map(v=>`"${String(v??'').replace(/^([=+@])/,"'$1").replace(/"/g,'""')}"`).join(',')).join('\r\n'),file+'.csv','text/csv');
+  if(!window.jspdf||!window.jspdf.jsPDF)return showToast('The PDF tool didn’t load. Reopen Atlas and try again.',null,null,4000);
+  const wide=S.head.length>6,doc=new window.jspdf.jsPDF({orientation:wide?'landscape':'portrait',unit:'pt',format:'a4'}),cs=v=>String(v).replace(/[–−]/g,'-').replace(/·/g,'-').replace(/[’]/g,"'");
+  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(S.title,40,46);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(cs(`${S.ent}   ${S.span}   All figures in ${CURSYM()}`),40,64);
+  doc.autoTable({startY:82,theme:'plain',head:[S.head.map(cs)],body:S.rows.map(r=>r.c.map(v=>typeof v==='number'?cs(rpM(v,S.head.length>8?0:2)):cs(v))),margin:{left:40,right:40},styles:{fontSize:S.head.length>10?8:wide?8.5:9.5,cellPadding:{top:S.head.length>10?2.6:5,bottom:S.head.length>10?2.6:5,left:3,right:3},textColor:30},headStyles:{fontStyle:'bold',textColor:80,lineWidth:{bottom:.8},lineColor:120},
+    didParseCell:c=>{const r=c.section==='body'?S.rows[c.row.index]:null,num=c.section==='head'?S.rows.some(q=>typeof q.c[c.column.index]==='number'):typeof (r.c[c.column.index])==='number';if(num)c.cell.styles.halign='right';if(r&&r.k){c.cell.styles.fontStyle='bold';if(r.k!=='sec'){c.cell.styles.lineWidth={top:.6};c.cell.styles.lineColor=120}}}});
+  const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(130);doc.text(`Atlas   ${rpDate(today())}   Page ${i} of ${pages}`,40,doc.internal.pageSize.getHeight()-24)}
+  savePdf(doc,file+'.pdf');
+}
+
+// ======================================================================
+// PATTERNS: the same layout for habits
+// ======================================================================
+const PT=()=>window._pt||(window._pt={tab:'overview',wk:12,sel:'all'});
+function ptSet(o){Object.assign(PT(),o);render();rpTabView()}
+function renderPatterns(){
+  const s=PT(),all=patternSeries(),tabs=[['overview','Overview'],['habits','Habits'],['days','Days of the week'],['links','Connections']];
+  const top=`<div class="rp-head"><h1 class="serif">Patterns</h1></div>`;
+  if(!all.length)return `<div class="page" style="max-width:1200px;"><div class="rp">${top}${rpPanel('',`<div class="rp-empty">Tick off habits or log the gym for a couple of weeks and your patterns appear here.</div>`)}</div></div>`;
+  const now=trDay(today()),mon=now-trDow(today()),wk=+s.wk,start=mon-(wk-1)*7,inR=(d,a,b)=>{const n=trDay(d);return n>=a&&n<=b},cnt=(x,a,b)=>x.days.filter(d=>inR(d,a,b)).length;
+  const firstD=Math.min(...all.flatMap(x=>x.days.map(trDay))),hasPrev=firstD<start,pa=start-wk*7,pb=start-1,sel=all.find(x=>x.id===s.sel);
+  const uniq=[...new Set(all.flatMap(x=>x.days))],act=uniq.filter(d=>inR(d,start,now)).length,span=now-Math.max(start,firstD)+1,last=uniq.sort().pop(),gap=now-trDay(last);
+  const ago=n=>n===0?'Today':n===1?'Yesterday':`${n} days ago`,ST={on:['On track','up'],slip:['Slipping','wn'],stop:['Stopped logging','dn'],few:['Too few to tell','mut']};
+  const weeks=Array.from({length:wk},(_,i)=>start+i*7).filter(w=>w+6>=firstD);
+  const chart=x=>rpChart(weeks.map(w=>({label:rpDate(trKey(w),false),title:'Week of '+rpDate(trKey(w)),k:[x?cnt(x,w,Math.min(w+6,now)):all.reduce((a,y)=>a+cnt(y,w,Math.min(w+6,now)),0)]})),[{name:'Times done',color:'var(--rp-1)'}],{money:false,open:trDow(today())<6,trend:0,h:220,label:'Times done each week with trend line',fmt:v=>String(v)});
+  let body='';
+  if(s.tab==='habits')body=rpPanel('Habits',rpTable([{h:'Habit'},{h:'Times',c:'num'},{h:'Per week',c:'num',m:true},...(hasPrev?[{h:'Before',c:'num',m:true}]:[]),{h:'Usual gap',m:true},{h:'Usual day',m:true},{h:'Last done',m:true},{h:'Status'}],all.map(x=>({cells:[escapeHtml(x.label),cnt(x,start,now)||'–',(cnt(x,start,now)/Math.max(1,span/7)).toFixed(1),...(hasPrev?[cnt(x,pa,pb)||'–']:[]),x.gap===null?'–':x.gap<=1?'Every day':`${Math.round(x.gap)} days`,x.best===null?'–':['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][x.best],ago(x.since),`<span class="${ST[x.state][1]}">${ST[x.state][0]}</span>`],go:`ptSet({tab:'overview',sel:'${x.id}'})`}))));
+  else if(s.tab==='days'){const mx=Math.max(...all.flatMap(x=>x.dow),1);body=rpPanel('Times done on each day <small>all records</small>',rpTable([{h:'Habit'},...TR_DAYS.map(d=>({h:d,c:'num day'}))],[...all.map(x=>({cells:[escapeHtml(x.label),...x.dow.map(v=>`<span class="rp-heat" style="--q:${Math.round(v/mx*55)}%">${v||'–'}</span>`)]})),{k:'grand',cells:['Total',...TR_DAYS.map((_,i)=>all.reduce((a,x)=>a+x.dow[i],0))]}]))}
+  else if(s.tab==='links'){const L=patternLinks(),G=sectionOn('gym')?gymSplits():null;
+    body=rpPanel('Do these go together?',L.out.length||L.need.length?rpTable([{h:'Comparison'},{h:'With',c:'num'},{h:'Without',c:'num'},{h:'Result'}],[...L.out.map(o=>({cells:[`${escapeHtml(o.title)} <small>${o.la} against ${o.lb.toLowerCase()}</small>`,o.x,o.y,Math.abs(o.d)<20?'<span class="mut">No real difference</span>':`<span class="${(o.d>0)===(o.better>0)?'up':'dn'}">${o.d>0?'+':'−'}${Math.abs(o.d).toFixed(0)}%</span>`]})),...L.need.map(([t,n])=>({cells:[escapeHtml(t),'–','–',`<span class="mut">Needs ${n} more check-ins</span>`]}))]):'<div class="rp-empty">Check in and log habits to compare them.</div>')
+      +(G?rpPanel('Gym splits',rpTable([{h:'Split'},{h:'Sessions',c:'num'},{h:'Usually followed by'}],G.rows.map(([k,v])=>{const q=G.seq.find(z=>z.p===k);return {cells:[escapeHtml(k),v,q?`${escapeHtml(q.q)} <small>${q.n} of ${q.t} times</small>`:'<span class="mut">No set pattern</span>']}}))):'')}
+  else body=`<div class="rp-kpis three"><div><span>Active days</span><strong>${act}</strong><small>of the last ${span}</small></div><div><span>Last logged</span><strong>${ago(gap)}</strong><small>${rpDate(last)}</small></div><div><span>On track</span><strong>${all.filter(x=>x.state==='on').length} of ${all.filter(x=>x.state!=='few').length}</strong><small>habits with enough history</small></div></div>
+    ${rpPanel('Times done each week',chart(sel),`<select class="field rp-sel" aria-label="Habit" onchange="ptSet({sel:this.value})"><option value="all">All habits</option>${all.map(x=>`<option value="${escAttr(x.id)}" ${sel===x?'selected':''}>${escapeHtml(x.label)}</option>`).join('')}</select>`)}`;
+  return `<div class="page" style="max-width:1200px;"><div class="rp">${top}<nav class="rp-tabs" aria-label="Patterns">${tabs.map(([k,l])=>`<button class="${s.tab===k?'on':''}" onclick="ptSet({tab:'${k}'})">${l}</button>`).join('')}</nav>
+    ${s.tab==='overview'||s.tab==='habits'?`<div class="rp-filters"><label><span>Period</span><select class="field" onchange="ptSet({wk:+this.value})">${[[8,'Last 8 weeks'],[12,'Last 12 weeks'],[26,'Last 26 weeks'],[52,'Last 52 weeks']].map(([v,l])=>`<option value="${v}" ${wk===v?'selected':''}>${l}</option>`).join('')}</select></label></div>`:''}${body}</div></div>`;
+}
+HELP.trends={title:'Reports',points:[
+  'Pick whose money, the period and what to compare it with. Every report uses the same three choices.',
+  'Click any line to see the entries behind it, then click an entry to edit it.',
+  'Net income is income minus expenses. Money you invested is shown underneath, because it isn’t spending. Figures in brackets are negative.',
+  'Comparing this tax year or month uses the same number of days last time, so a part-finished period is compared fairly.',
+  'The dashed line is the overall direction, leaving out a month that isn’t finished. Unfinished months are faded.',
+  'Everything together adds your businesses and personal money, and leaves out money you moved between them so nothing counts twice.',
+  'Regular payments are found from a similar amount at a steady gap, at least 3 times. Check a date before you rely on it.',
+  'Export saves the report on screen as a spreadsheet file or PDF.']};
+HELP.patterns={title:'Patterns',points:[
+  'Overview counts every habit you tick off and each gym day. The dashed line is the direction, leaving out the current week.',
+  'On track means you’ve done it within your usual gap. Slipping means it’s been longer than usual. Stopped logging means much longer: you may still be doing it, just not recording it.',
+  'Connections compares days side by side. It shows what goes together, not what causes what, and waits until there’s enough to compare.']};
+
 // ============ INIT ============
+runPendingImports();
 applyTheme();
 processRecurring();
 if(typeof migrateCashV1==='function')migrateCashV1();

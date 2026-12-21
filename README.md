@@ -19,9 +19,9 @@ Money, clients, tasks, habits, goals and health in one app that keeps everything
 |---|---|
 | **Today** | Your top 3, a timed day plan, what needs attention (overdue invoices, bills, renewals, birthdays), a daily check-in and habits. |
 | **Businesses** | Each business gets a dashboard, ledger, balance sheet, contacts pipeline, stock and analytics tailored to its type (consulting, e-commerce, trading and more). |
-| **Money** | Move money between your businesses and yourself (drawings, dividends, salary, loans), plus cash flow, bills, budgets, net worth and multi-currency support. |
+| **Money** | Move money between your businesses and yourself (drawings, dividends, salary, loans), plus cash flow, bills, budgets, net worth and multi-currency support. Reports give you an income and expenses statement you can compare, click into and export. |
 | **Life** | Tasks with times, goals with milestones, people (birthdays, keeping in touch), renewals (passport, insurance), check-in and journal. |
-| **Health** | Habits, gym log and running. |
+| **Health** | Habits, gym log and running, with patterns that show what you keep up and what slips. |
 | **Phone** | A phone version that works offline and syncs straight with your computer, encrypted, wherever you are. Install it from a link, with no app store and no certificate. |
 
 ## Private by design
@@ -36,7 +36,7 @@ Money, clients, tasks, habits, goals and health in one app that keeps everything
    |---|---|
    | Mac with Apple chip (M1, M2, M3, M4) | `Atlas-<version>-Mac-AppleSilicon.zip` |
    | Mac with Intel chip | `Atlas-<version>-Mac-Intel.zip` |
-   | Windows 10 or 11 | `Atlas-Setup-<version>-Windows.exe` |
+   | Windows 10 or 11 | `Atlas-<version>-Windows.zip` |
 
    Not sure which Mac you have? Click the Apple menu  → **About This Mac**. "Chip: Apple M…" means Apple chip. "Processor: Intel" means Intel.
 2. Follow the short guide: **[Mac](INSTALL-MAC.md)** or **[Windows](INSTALL-WINDOWS.md)**.
@@ -49,7 +49,7 @@ When Atlas opens for the first time, a short setup asks your name and what you w
 <p><img src="phone-today.png" width="230"> <img src="phone-menu.png" width="230"> <img src="phone-ledger.png" width="230"></p>
 
 ## Updating
-Download the newest release and install it over the old one, the same way you installed it. Your data stays in `Documents/Atlas` and isn't touched.
+In Atlas, go to **Settings → Updates** and click **Update and restart**. If you don't see Updates, download the newest release and install it over the old one. Your data stays in `Documents/Atlas` and isn't touched.
 
 ## Questions
 - **"Apple could not verify Atlas is free of malware" or "Windows protected your PC"**: Apple and Microsoft show this for every app that isn't registered with them through a paid developer programme. It doesn't mean anything was found. The **[Mac](INSTALL-MAC.md)** and **[Windows](INSTALL-WINDOWS.md)** guides show exactly what to click, once.

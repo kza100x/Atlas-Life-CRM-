@@ -1,8 +1,8 @@
 {
- "version": "2.10.4",
- "date": "2026-12-20",
- "notes": "Phone sync fixes:\n- Syncs on phone hotspots and mobile networks that block a direct connection. Your data goes through an online relay instead, encrypted so only your phone and computer can read it.\n- After changing Wi-Fi or hotspot, Atlas notices a dead connection and reconnects by itself. Before, it could say Ready but never sync.\n- If a sync is cut off halfway, balance changes can't be counted twice.\n- The phone's settings show how it's connected, or why the last sync failed.\n\nClose and reopen Atlas on your phone after updating.",
- "file": "atlas-update-2.10.4",
- "sha256": "8f1bde5cf9f6499358d6757fb99324d34d6bff64d8e6e3b9302182033763ab5b",
- "size": 4728703
+ "version": "2.12.0",
+ "date": "2026-12-21",
+ "notes": "Reports, rebuilt:\n- Money > Reports: Summary, Income & expenses, Expenses by type and Regular payments, each on its own page.\n- Choose whose money, the period and what to compare it with.\n- An income and expenses statement, compared side by side or month by month. Click any line to see the entries behind it.\n- Export any report as CSV or PDF.\n- Health > Patterns: habits, days of the week and connections in the same clear layout.\n- Clearer charts across Atlas, with exact figures when you point at them.",
+ "file": "atlas-update-2.12.0",
+ "sha256": "01c6c40bae0ce30f9a0025ffc43fb54fb1ca55a14b56fcac8652772fd748a3ab",
+ "size": 4839294
 }
