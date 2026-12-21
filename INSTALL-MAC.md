@@ -48,7 +48,7 @@ You only need to do one of these, once. After that Atlas opens normally, and you
 ## Your data
 - Atlas saves to `Documents/Atlas/atlas-data.json` within a second of every change.
 - Daily backups for the last 60 days are in `Documents/Atlas/Backups`.
-- **Settings & data** lets you open the folder, back up now, restore a backup, or move the folder into **iCloud Drive** so a copy lives off your Mac.
+- **Atlas logo → Settings and data** lets you open the folder, back up now, restore a backup, or move the folder into **iCloud Drive** so a copy lives off your Mac.
 
 ## Updating
 Quit Atlas (⌘Q). Download the new release and drag the new **Atlas** into Applications, choosing **Replace**. Then repeat step 3 once. Your data isn't affected.

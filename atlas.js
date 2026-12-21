@@ -7260,7 +7260,7 @@ function swipeTab(dir){
 }
 function sectionTabsHtml(){
   const tab=(label,act,on)=>`<button type="button" class="sec-tab ${on?'on':''}" onclick="${act}">${label}</button>`;
-  if(state.view==='settings')return PHONE&&!TABLET?'':`<nav class="sec-tabs only-help">${helpButtonHtml()}</nav>`;
+  if(state.view==='settings')return '';
   if(inBusiness()){
     const meta=store.get(`profile:${state.profileId}:meta`);
     return `<nav class="sec-tabs" aria-label="${escAttr(meta.name)}">
@@ -7269,7 +7269,7 @@ function sectionTabsHtml(){
       ${bizTabs(meta).map(([v,l])=>tab(l,`navigate('${v}','${meta.id}')`,state.view===v)).join('')}${helpButtonHtml()}</nav>`;
   }
   const sec=navSections().find(x=>x.id===currentSection());
-  if(!sec||sec.tabs.length<2)return helpKey()&&!(PHONE&&!TABLET)?`<nav class="sec-tabs only-help">${helpButtonHtml()}</nav>`:'';
+  if(!sec||sec.tabs.length<2)return '';
   return `<nav class="sec-tabs" aria-label="${escAttr(sec.label)}">${sec.tabs.map(([v,l])=>tab(l,`navigate('${v}')`,state.view===v)).join('')}${helpButtonHtml()}</nav>`;
 }
 
@@ -9604,7 +9604,7 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
-const PHONE_BUILD='2.12.0';
+const PHONE_BUILD='2.13.0';
 function phoneWhy(){
   const mac=PSTATE.mac||'your computer';
   if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
@@ -10413,6 +10413,81 @@ HELP.patterns={title:'Patterns',points:[
   'Overview counts every habit you tick off and each gym day. The dashed line is the direction, leaving out the current week.',
   'On track means you’ve done it within your usual gap. Slipping means it’s been longer than usual. Stopped logging means much longer: you may still be doing it, just not recording it.',
   'Connections compares days side by side. It shows what goes together, not what causes what, and waits until there’s enough to compare.']};
+// ======================================================================
+// NAVIGATION (2.13.0): Businesses drop-down, and one Atlas menu for profile, settings and help
+// ======================================================================
+Object.assign(ICONS,{
+sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'});
+let __acctOpen=false;
+const smallPhone=()=>!!PHONE&&!TABLET;
+function acctToggle(e){if(e)e.stopPropagation();__acctOpen=!__acctOpen;render();if(__acctOpen)setTimeout(()=>document.querySelector('.acct-menu button')?.focus({preventScroll:true}),0)}
+function acctClose(refocus){if(!__acctOpen)return;__acctOpen=false;render();if(refocus)document.querySelector('.acct-btn')?.focus()}
+function acctGo(fn){__acctOpen=false;render();fn()}
+document.addEventListener('click',e=>{if(__acctOpen&&!e.target.closest('.acct'))acctClose()});
+document.addEventListener('keydown',e=>{
+  if(!__acctOpen)return;
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();acctClose(true);return}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){const b=[...document.querySelectorAll('.acct-menu button')],i=b.indexOf(document.activeElement);if(b.length){e.preventDefault();b[(i+(e.key==='ArrowDown'?1:b.length-1)+b.length)%b.length].focus()}}
+},true);
+function openGuides(){navigate('settings');setTimeout(()=>document.getElementById('help-guide')?.scrollIntoView({block:'start'}),80)}
+function openProfileEdit(){
+  const u=store.get('settings:user',{})||{};
+  showModal('Your profile',`<div class="label" style="margin-bottom:6px;">Your name</div><input class="field" id="pf-name" value="${escAttr(u.name||'')}" placeholder="So Atlas can greet you">`,()=>{
+    store.set('settings:user',{...u,name:document.getElementById('pf-name').value.trim()});return true});
+}
+const acctWhere=()=>PHONE?'Synced with your computer':DESKTOP?`Saved on this ${MACHINE}`:'Browser mode';
+function acctMenuHtml(){
+  const n=userName(),light=getTheme()==='light',row=(ic,l,act)=>`<button type="button" role="menuitem" onclick="acctGo(()=>{${act}})">${ic==='?'?'<b class="acct-q">?</b>':icon(ic,15)}<span>${l}</span></button>`;
+  return `<div class="acct-menu" role="menu" aria-label="Atlas menu">
+    ${smallPhone()?`<div class="acct-who"><strong>${n?escapeHtml(n):'Your profile'}</strong><small>${acctWhere()}</small></div>`:''}
+    ${row('edit',n?'Edit profile':'Add your name','openProfileEdit()')}
+    ${row('settings','Settings and data',"navigate('settings')")}
+    ${typeof __upd!=='undefined'&&__upd&&__upd.available?row('download',`Update to ${escapeHtml(__upd.latest)}`,"navigate('settings');setTimeout(()=>document.getElementById('upd-card')?.scrollIntoView({block:'center'}),120)"):''}
+    <hr>
+    ${helpKey()&&state.view!=='settings'?row('?','Help with this page','openHelp()'):''}
+    ${row('book','All guides','openGuides()')}
+    <hr>
+    <button type="button" role="menuitemcheckbox" aria-checked="${light}" onclick="toggleTheme()">${icon(light?'moon':'sun',15)}<span>${light?'Dark mode':'Light mode'}</span></button>
+    ${store.get('settings:lock')?row('lock','Lock Atlas','showLock()'):''}
+  </div>`;
+}
+function bizToggle(){
+  const live=store.get('profiles:list',[]).filter(p=>!p.archived);if(!live.length){navigate('profiles');return}
+  store.set('ui:bizOpen',!bizIsOpen());render();
+}
+// closed until opened; remembers your choice
+const bizIsOpen=()=>!!store.get('ui:bizOpen',false);
+renderSidebar=function(){
+  const cur=currentSection(),inBiz=inBusiness(),live=store.get('profiles:list',[]).filter(p=>!p.archived),open=bizIsOpen()&&live.length>0,n=userName();
+  const biz=sec=>`<button type="button" class="nav-item nav-drop ${cur==='biz'?(open?'parent':'active'):''}" aria-expanded="${open}" onclick="bizToggle()">${icon(sec.icon,15)}<span>${sec.label}</span>${live.length?`<i class="nav-chev ${open?'open':''}">${icon('chevron',13)}</i>`:''}</button>
+    ${open?`<div class="nav-sub"><button type="button" class="nav-item nav-biz ${state.view==='profiles'?'active':''}" onclick="navigate('profiles')"><span class="nm">All businesses</span></button>${live.map(p=>`<button type="button" class="nav-item nav-biz ${inBiz&&state.profileId===p.id?'active':''}" onclick="navigate('dashboard','${p.id}')"><span class="dot" style="background:${p.color};"></span><span class="nm">${escapeHtml(p.name)}</span></button>`).join('')}</div>`:''}`;
+  const item=sec=>sec.id==='biz'?biz(sec):`<button type="button" class="nav-item ${cur===sec.id?'active':''}" onclick="goSection('${sec.id}')">${icon(sec.icon,15)}<span>${sec.label}</span></button>`;
+  return `
+    <div class="acct">
+      <button type="button" class="acct-btn ${__acctOpen||state.view==='settings'?'on':''}" aria-haspopup="menu" aria-expanded="${__acctOpen}" onclick="acctToggle(event)">
+        ${atlasMark(34)}<span class="acct-id"><strong>${n?escapeHtml(n):'Atlas'}</strong><small>${n?'Atlas':acctWhere()}</small></span><i class="nav-chev down ${__acctOpen?'open':''}">${icon('chevron',13)}</i>
+      </button>${__acctOpen&&!smallPhone()?acctMenuHtml():''}
+    </div>
+    <button type="button" class="nav-item nav-search" onclick="openGlobalSearch()">
+      ${icon('search',14)}<span style="flex:1;text-align:left;">Search</span><kbd>${IS_MAC?'⌘':'Ctrl '}K</kbd>
+    </button>
+    <div class="nav-secs">${navSections().map(item).join('')}</div>
+    <div class="nav-foot"><span id="save-slot">${saveStatusHtml()}</span></div>`;
+};
+helpButtonHtml=function(){return ''};
+phoneTop=function(){
+  if(!PHONE)return;
+  const host=document.querySelector('.main');if(!host)return;
+  let top=document.getElementById('phone-top');
+  if(!top){top=document.createElement('div');top.id='phone-top';top.setAttribute('data-keep','')}
+  if(top.parentElement!==host)host.prepend(top);
+  const pill=document.getElementById('phone-pill');
+  top.innerHTML=`<button type="button" class="pt-btn" onclick="openGlobalSearch()" aria-label="Search">${icon('search',17)}</button><div class="acct"><button type="button" class="pt-btn acct-btn ${state.view==='settings'?'on':''}" onclick="acctToggle(event)" aria-haspopup="menu" aria-expanded="${__acctOpen}" aria-label="Profile, settings and help">${atlasMark(28)}</button>${__acctOpen&&smallPhone()?acctMenuHtml():''}</div>`;
+  if(pill)top.appendChild(pill);
+};
 
 // ============ INIT ============
 runPendingImports();

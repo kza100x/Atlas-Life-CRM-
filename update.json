@@ -1,8 +1,8 @@
 {
- "version": "2.12.0",
+ "version": "2.13.0",
  "date": "2026-12-21",
- "notes": "Reports, rebuilt:\n- Money > Reports: Summary, Income & expenses, Expenses by type and Regular payments, each on its own page.\n- Choose whose money, the period and what to compare it with.\n- An income and expenses statement, compared side by side or month by month. Click any line to see the entries behind it.\n- Export any report as CSV or PDF.\n- Health > Patterns: habits, days of the week and connections in the same clear layout.\n- Clearer charts across Atlas, with exact figures when you point at them.",
- "file": "atlas-update-2.12.0",
- "sha256": "01c6c40bae0ce30f9a0025ffc43fb54fb1ca55a14b56fcac8652772fd748a3ab",
- "size": 4839294
+ "notes": "Simpler navigation:\n- Click the Atlas logo for your profile, settings, help and light or dark mode.\n- Businesses is now a drop-down in the left column. Atlas remembers whether you left it open.\n- On your phone, the Atlas logo at the top opens the same menu.",
+ "file": "atlas-update-2.13.0",
+ "sha256": "64713bccdfe140009d1750045dc0cef9bdd24b1aaff1ef29b2df65fec0ace958",
+ "size": 4854851
 }

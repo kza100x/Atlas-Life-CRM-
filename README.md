@@ -40,7 +40,7 @@ Money, clients, tasks, habits, goals and health in one app that keeps everything
 
    Not sure which Mac you have? Click the Apple menu  → **About This Mac**. "Chip: Apple M…" means Apple chip. "Processor: Intel" means Intel.
 2. Follow the short guide: **[Mac](INSTALL-MAC.md)** or **[Windows](INSTALL-WINDOWS.md)**.
-3. Optional: put Atlas on your phone. On your computer go to **Settings → Atlas on your phone → Connect a phone** and scan the code. Full steps: **[Phone setup](PHONE.md)**.
+3. Optional: put Atlas on your phone. On your computer go to **Atlas logo → Settings and data → Atlas on your phone → Connect a phone** and scan the code. Full steps: **[Phone setup](PHONE.md)**.
 
 When Atlas opens for the first time, a short setup asks your name and what you want to use. You can also explore with sample data first and clear it with one click.
 
@@ -49,12 +49,12 @@ When Atlas opens for the first time, a short setup asks your name and what you w
 <p><img src="phone-today.png" width="230"> <img src="phone-menu.png" width="230"> <img src="phone-ledger.png" width="230"></p>
 
 ## Updating
-In Atlas, go to **Settings → Updates** and click **Update and restart**. If you don't see Updates, download the newest release and install it over the old one. Your data stays in `Documents/Atlas` and isn't touched.
+In Atlas, go to **Atlas logo → Settings and data → Updates** and click **Update and restart**. If you don't see Updates, download the newest release and install it over the old one. Your data stays in `Documents/Atlas` and isn't touched.
 
 ## Questions
 - **"Apple could not verify Atlas is free of malware" or "Windows protected your PC"**: Apple and Microsoft show this for every app that isn't registered with them through a paid developer programme. It doesn't mean anything was found. The **[Mac](INSTALL-MAC.md)** and **[Windows](INSTALL-WINDOWS.md)** guides show exactly what to click, once.
-- **Where's my data?** In Atlas go to **Settings & data → Open data folder**. To move it into iCloud Drive or OneDrive for an off-computer copy, use **Move data folder…**.
-- **Moving to a new computer:** copy the `Documents/Atlas` folder across, or use **Settings & data → Export** and **Import** in the new install.
+- **Where's my data?** In Atlas go to **Atlas logo → Settings and data → Open data folder**. To move it into iCloud Drive or OneDrive for an off-computer copy, use **Move data folder…**.
+- **Moving to a new computer:** copy the `Documents/Atlas` folder across, or use **Atlas logo → Settings and data → Export** and **Import** in the new install.
 
 ---
 © Atlas. All rights reserved.

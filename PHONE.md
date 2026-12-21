@@ -7,7 +7,7 @@ Your data is **encrypted so only your two devices can read it**. It goes straigh
 **You'll need:** Atlas 2.8 or newer installed on your computer, and Safari (iPhone) or Chrome (Android). No certificate or profile to install.
 
 ## 1. On your computer
-1. Open Atlas and go to **Settings & data → Atlas on your phone**.
+1. Open Atlas and go to **Atlas logo → Settings and data → Atlas on your phone**.
 2. Tick **Phone sync on**.
 3. Click **Connect a phone**. A QR code and a code like `5ZM2-PXTP-QZPL-RZKZ` appear. Keep this window open until the phone says it's connected.
 
@@ -32,11 +32,11 @@ Your data is **encrypted so only your two devices can read it**. It goes straigh
 ## Troubleshooting
 | Problem | Fix |
 |---|---|
-| "Your computer didn't answer" | Atlas must be open on the computer (it can be in the background) and the computer awake and online. On the computer, **Settings → Atlas on your phone** should say **Ready for your phones**. |
+| "Your computer didn't answer" | Atlas must be open on the computer (it can be in the background) and the computer awake and online. On the computer, **Atlas logo → Settings and data → Atlas on your phone** should say **Ready for your phones**. |
 | "That code isn't active" | Codes work once and last 30 minutes. Click **Connect a phone** on the computer for a new one. |
-| Doesn't sync on mobile data or a hotspot | Update Atlas to 2.10.4 or newer on the computer, then close and reopen Atlas on the phone. Both need the update. If it still doesn't sync, the phone's **Settings → This phone** shows why the last attempt failed. |
-| The phone says **Disconnected** | It was removed on the computer. In the phone app go to **Settings → This phone → Disconnect this phone**, then connect again. |
-| Remove a phone | On the computer: **Settings → Atlas on your phone → Disconnect**. |
+| Doesn't sync on mobile data or a hotspot | Update Atlas to 2.10.4 or newer on the computer, then close and reopen Atlas on the phone. Both need the update. If it still doesn't sync, the phone's **Atlas logo → Settings and data → This phone** shows why the last attempt failed. |
+| The phone says **Disconnected** | It was removed on the computer. In the phone app go to **Atlas logo → Settings and data → This phone → Disconnect this phone**, then connect again. |
+| Remove a phone | On the computer: **Atlas logo → Settings and data → Atlas on your phone → Disconnect**. |
 | No internet at all where you are | On the computer, click **Connect a phone → Connect over Wi-Fi only**. This older method works without internet but needs a security certificate on the phone. |
 
 ## Already using the Wi-Fi version from 2.7?

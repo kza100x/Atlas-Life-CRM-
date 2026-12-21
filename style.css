@@ -739,3 +739,34 @@ body.theme-light .rp-panel,body.theme-light .rp-kpis{background:#fff}
 .os-phone:not(.os-tablet) .rp-panel h2 small{display:block;margin:4px 0 0}
 .os-phone .rp-scroll,.os-phone .rp-scroll table{max-width:none}
 .os-phone:not(.os-tablet) .rp-panel>header{flex-wrap:wrap}
+
+/* ---------- account menu + Businesses drop-down ---------- */
+button.nav-item{width:100%;background:none;font-family:inherit;text-align:left;line-height:inherit}
+.nav-chev{margin-left:auto;display:flex;color:var(--bone-mute);transition:transform 140ms}
+.nav-chev svg,.nav-item.parent .nav-chev svg{color:var(--bone-mute)}
+.nav-chev.open{transform:rotate(90deg)}
+.nav-chev.down{transform:rotate(90deg)}.nav-chev.down.open{transform:rotate(-90deg)}
+.nav-foot{margin-top:auto;padding-top:18px}
+.acct{position:relative;margin-bottom:14px}
+.acct-btn{width:100%;display:flex;align-items:center;gap:11px;padding:7px 10px 7px 6px;border:1px solid transparent;border-radius:12px;background:none;color:var(--bone);font:inherit;text-align:left;cursor:pointer}
+.acct-btn:hover,.acct-btn.on{background:var(--ink-3);border-color:var(--line)}
+.acct-id{min-width:0;flex:1}
+.acct-id strong{display:block;font:600 15.5px/1.2 Inter,sans-serif;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-id small{display:block;font-size:11.5px;color:var(--bone-mute);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:70;background:var(--panel-solid);border:1px solid var(--line-2);border-radius:12px;padding:6px;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+body.theme-light .acct-menu{box-shadow:0 16px 40px rgba(20,30,80,.18)}
+.acct-who{padding:9px 10px 10px}
+.acct-who strong{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.acct-who small{font-size:12px;color:var(--bone-dim)}
+.acct-menu button{width:100%;display:flex;align-items:center;gap:11px;padding:9px 10px;border:0;border-radius:8px;background:none;color:var(--bone);font:500 13.5px/1.3 Inter,sans-serif;text-align:left;cursor:pointer}
+.acct-menu button:hover,.acct-menu button:focus-visible{background:var(--ink-4);outline:none}
+.acct-menu button svg{color:var(--bone-dim);flex-shrink:0}
+.acct-menu hr{border:0;border-top:1px solid var(--line);margin:5px 6px}
+.acct-menu hr:last-child,.acct-menu hr+hr{display:none}
+.acct-q{width:15px;height:15px;border-radius:50%;border:1.6px solid var(--bone-dim);color:var(--bone-dim);font:700 10px/12px Inter,sans-serif;text-align:center;flex-shrink:0}
+#phone-top .acct{margin:0}
+#phone-top .acct-btn{width:36px;padding:0;justify-content:center;overflow:hidden}
+#phone-top .acct-btn.on{border-color:var(--ember)}
+#phone-top .acct-menu{left:auto;right:0;width:250px}
+#phone-top .acct-menu button{min-height:46px;font-size:15px}
+.sidebar:has(.acct-menu) .nav-item::before{display:none}

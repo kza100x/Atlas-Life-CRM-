@@ -28,10 +28,10 @@ Your browser may warn you that the file **"isn't commonly downloaded"**:
 
 ## Your data
 - Atlas saves to `Documents\Atlas\atlas-data.json` within a second of every change, with daily backups in `Documents\Atlas\Backups`.
-- **Settings & data** lets you open the folder, back up, restore, or move the folder into **OneDrive** for an off-computer copy.
+- **Atlas logo → Settings and data** lets you open the folder, back up, restore, or move the folder into **OneDrive** for an off-computer copy.
 
 ## Updating
-In Atlas, go to **Settings → Updates** and click **Update and restart**. If you don't see Updates, download the newer zip and replace your Atlas folder with the new one. Your data isn't affected, because it's kept in `Documents\Atlas`.
+In Atlas, go to **Atlas logo → Settings and data → Updates** and click **Update and restart**. If you don't see Updates, download the newer zip and replace your Atlas folder with the new one. Your data isn't affected, because it's kept in `Documents\Atlas`.
 
 ## Uninstalling
 Close Atlas and delete the program folder. If you used an older installer, go to **Settings → Apps → Atlas → Uninstall**. Your data stays in `Documents\Atlas` until you delete it yourself.
