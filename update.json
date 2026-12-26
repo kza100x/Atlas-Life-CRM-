@@ -1,8 +1,8 @@
 {
- "version": "2.14.0",
+ "version": "2.15.0",
  "date": "2026-12-26",
- "notes": "- Reports > To sort: every transaction has its own line, with its date, type, account, place, notes and amount.\n- The same columns are in the transaction lists inside Reports, and in their CSV and PDF exports.\n- Bills, the Ledger and Money moves show notes and account in their own columns, and the year on older entries.\n- The Ledger shows pence.",
- "file": "atlas-update-2.14.0",
- "sha256": "a89f72c26cb4c797d5cd4a5b35ca48b4e47e58f63229663839f797e5c4795625",
- "size": 4864047
+ "notes": "- Goals: close a goal you're not finishing and keep the percentage you reached. Open the goal and press Close.\n- Closed goals have their own list under Goals, with the date and the milestones done. You can reopen them.",
+ "file": "atlas-update-2.15.0",
+ "sha256": "e31da4d7a642b5c2697b377e8430f5a004ecdbbf4b9c27996e50c6cabcf63fff",
+ "size": 4867283
 }

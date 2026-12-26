@@ -7176,7 +7176,7 @@ const HELP={
     'Type naturally, e.g. “Gym tomorrow 7am 1h”, and Atlas picks out the date, time and length.',
     'Star up to three tasks to make them today’s top 3.',
     'The day plan shows tasks with a time. Click an hour to add one there.']},
-  goals:{title:'Goals',points:['Set a goal, break it into a few milestones and tick them off as you go.','Finished goals move to Achieved, at the bottom of the page.']},
+  goals:{title:'Goals',points:['Set a goal, break it into a few milestones and tick them off as you go.','Finished goals move to Achieved, at the bottom of the page.','Not finishing one? Open it and press Close. It moves to Closed with the percentage you reached.']},
   people:{title:'People',points:['Add the people you want to stay close to, how often to be in touch and their birthday.','Anyone overdue for a message or call, and birthdays in the next 60 days, appear here and on Today.']},
   renewals:{title:'Renewals',points:['Track anything that expires: passport, insurance, licences, memberships.','Each one appears on Today when it’s within its reminder window (30 days before, unless you change it). Mark it Renewed once it’s done.']},
   checkin:{title:'Check-in',points:['Rate energy, mood and sleep from 1 (low) to 5 (great) each day, with an optional note.','Last 7 days shows averages and your streak; Last 30 days shows the trend; Journal keeps your notes, newest first.']},
@@ -7689,8 +7689,11 @@ function renderTasks(){
 // ---------------- GOALS ----------------
 const GOAL_AREAS=['Health','Wealth','Career','Relationships','Mind','Faith','Learning','Adventure','Other'];
 const GOAL_COLORS={Health:'#3df5a8',Wealth:'#ffb547',Career:'#3fb4ff',Relationships:'#ff5c7a',Mind:'#b57cff',Faith:'#ffe066',Learning:'#7aa2ff',Adventure:'#5ef2e0',Other:'#7d86b0'};
+// done = achieved, closed = stopped before the end, keeping the % it had reached
+const goalOpen=g=>g.status!=='done'&&g.status!=='closed';
 function goalProgress(g){
   if(g.status==='done')return 100;
+  if(g.status==='closed'&&g.closedPct!=null)return g.closedPct;
   const ms=g.milestones||[];
   if(ms.length)return Math.round(ms.filter(m=>m.done).length/ms.length*100);
   return Math.max(0,Math.min(100,+g.progress||0));
@@ -7698,7 +7701,7 @@ function goalProgress(g){
 function toggleMilestone(gid,mid){
   const a=lget('goals');const g=a.find(x=>x.id===gid);if(!g)return;const m=(g.milestones||[]).find(x=>x.id===mid);if(!m)return;
   m.done=!m.done;lset('goals',a);
-  if(goalProgress(g)===100&&g.status!=='done')showToast(`All milestones done for “${g.title}”. Mark the goal achieved?`,'Achieved',()=>{const b=lget('goals');const y=b.find(x=>x.id===gid);if(y){y.status='done';y.doneAt=today();lset('goals',b);render()}},8000);
+  if(goalProgress(g)===100&&goalOpen(g))showToast(`All milestones done for “${g.title}”. Mark the goal achieved?`,'Achieved',()=>{const b=lget('goals');const y=b.find(x=>x.id===gid);if(y){y.status='done';y.doneAt=today();lset('goals',b);render()}},8000);
   render();
 }
 function openGoalModal(id){
@@ -7714,7 +7717,7 @@ function openGoalModal(id){
     <div><div class="label" style="margin-bottom:6px;">Milestones <span style="font-weight:400;">(one per line — progress is worked out from these)</span></div>
       <textarea class="field" id="gl-ms" rows="5" placeholder="Run 5k without stopping&#10;Run 10k&#10;Run 16k&#10;Race day">${escapeHtml((g.milestones||[]).map(m=>m.text).join('\n'))}</textarea></div>
     <div id="gl-manual"><div class="label" style="margin-bottom:6px;">Or set progress yourself (%)</div><input class="field mono" id="gl-prog" type="number" min="0" max="100" value="${g.progress||0}"></div>
-    ${id?`<div style="display:flex;gap:8px;"><button type="button" class="btn btn-sm" onclick="closeModal();setGoalStatus('${id}','${g.status==='done'?'active':'done'}')">${g.status==='done'?'Reopen goal':icon('check',13)+' Mark achieved'}</button><button type="button" class="btn btn-sm btn-danger" onclick="closeModal();ldelete('goals','${id}','goal')">${icon('trash',13)} Delete</button></div>`:''}
+    ${id?`<div style="display:flex;gap:8px;flex-wrap:wrap;">${goalOpen(g)?`<button type="button" class="btn btn-sm" onclick="closeModal();setGoalStatus('${id}','done')">${icon('check',13)} Mark achieved</button><button type="button" class="btn btn-sm" onclick="closeGoal('${id}')">${icon('x',13)} Close ${(g.milestones||[]).length?'at '+goalProgress(g)+'%':'goal'}</button>`:`<button type="button" class="btn btn-sm" onclick="closeModal();setGoalStatus('${id}','active')">Reopen goal</button>`}<button type="button" class="btn btn-sm btn-danger" onclick="closeModal();ldelete('goals','${id}','goal')">${icon('trash',13)} Delete</button></div>`:''}
   </div>`,()=>{
     const title=document.getElementById('gl-title').value.trim();if(!title){alert('Name the goal.');return false}
     const lines=document.getElementById('gl-ms').value.split('\n').map(s=>s.trim()).filter(Boolean);
@@ -7724,11 +7727,17 @@ function openGoalModal(id){
     return true;
   },id?'Save':'Add goal');
 }
-function setGoalStatus(id,status){const a=lget('goals');const g=a.find(x=>x.id===id);if(!g)return;g.status=status;g.doneAt=status==='done'?today():null;lset('goals',a);if(status==='done')showToast(`Achieved: ${g.title}. Well done.`,null,null,4000);render()}
+function closeGoal(id){
+  const a=lget('goals'),g=a.find(x=>x.id===id);if(!g)return;
+  const own=document.getElementById('gl-prog');if(own&&!(g.milestones||[]).length)g.progress=Math.max(0,Math.min(100,Math.round(+own.value||0)));
+  const pct=goalProgress(g);closeModal();g.status='closed';g.closedPct=pct;g.doneAt=today();lset('goals',a);
+  showToast(`Closed at ${pct}%: ${g.title}`,'Undo',()=>setGoalStatus(id,'active'),8000);render();
+}
+function setGoalStatus(id,status){const a=lget('goals');const g=a.find(x=>x.id===id);if(!g)return;g.status=status;g.closedPct=null;g.doneAt=status==='done'?today():null;lset('goals',a);if(status==='done')showToast(`Achieved: ${g.title}. Well done.`,null,null,4000);render()}
 function goalCard(g,{compact=false}={}){
   const p=goalProgress(g);const col=GOAL_COLORS[g.area]||'#7d86b0';
   const dl=g.target?daysUntil(g.target):null;
-  return `<div class="card" style="padding:20px;${g.status==='done'?'opacity:.7;':''}">
+  return `<div class="card" style="padding:20px;${goalOpen(g)?'':'opacity:.7;'}">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px;">
       <div style="min-width:0;"><span class="chip" style="background:${col}1f;color:${col};border:1px solid ${col}44;">${escapeHtml(g.area)}</span>
       <div class="serif" style="font-size:18px;margin-top:8px;cursor:pointer;" onclick="openGoalModal('${g.id}')">${escapeHtml(g.title)}</div>
@@ -7736,19 +7745,20 @@ function goalCard(g,{compact=false}={}){
       <div class="serif mono" style="font-size:22px;color:${col};">${p}%</div>
     </div>
     ${progressBar(p,100,col)}
-    <div style="font-size:11.5px;color:${dl!==null&&dl<0&&p<100?'var(--rust)':'var(--bone-mute)'};margin-top:6px;">${g.status==='done'?`Achieved ${fmtShortDate(g.doneAt)}`:dl===null?'No target date':dl<0?`${-dl} days past target`:`${dl} days to go · ${fmtDate(g.target)}`}</div>
+    <div style="font-size:11.5px;color:${goalOpen(g)&&dl!==null&&dl<0&&p<100?'var(--rust)':'var(--bone-mute)'};margin-top:6px;">${g.status==='done'?`Achieved ${txDate(g.doneAt)}`:g.status==='closed'?`Closed ${txDate(g.doneAt)}${(g.milestones||[]).length?` · ${g.milestones.filter(m=>m.done).length} of ${g.milestones.length} milestones done`:''}`:dl===null?'No target date':dl<0?`${-dl} days past target`:`${dl} days to go · ${fmtDate(g.target)}`}</div>
     ${!compact&&(g.milestones||[]).length?`<div style="margin-top:12px;display:flex;flex-direction:column;gap:4px;">${g.milestones.map(m=>`<label style="display:flex;gap:9px;align-items:center;font-size:13px;cursor:pointer;"><input type="checkbox" ${m.done?'checked':''} onchange="toggleMilestone('${g.id}','${m.id}')" style="accent-color:${col};"><span style="${m.done?'text-decoration:line-through;color:var(--bone-mute);':''}">${escapeHtml(m.text)}</span></label>`).join('')}</div>`:''}
   </div>`;
 }
 function renderGoals(){
-  const gs=lget('goals');const active=gs.filter(g=>g.status!=='done'),done=gs.filter(g=>g.status==='done');
+  const gs=lget('goals');const active=gs.filter(goalOpen),done=gs.filter(g=>g.status==='done'),closed=gs.filter(g=>g.status==='closed').sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));
   const byArea={};active.forEach(g=>{byArea[g.area]=(byArea[g.area]||0)+1});
   return `<div class="page" style="max-width:1200px;">
-    ${hdr('Life','Goals',active.length?`${active.length} in progress · ${done.length} achieved`:'',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} New goal</button>`)}
+    ${hdr('Life','Goals',active.length?`${active.length} in progress · ${done.length} achieved${closed.length?` · ${closed.length} closed`:''}`:'',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} New goal</button>`)}
     ${active.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">${GOAL_AREAS.filter(a=>byArea[a]).map(a=>`<span class="chip" style="background:var(--ink-3);border:1px solid var(--line);color:var(--bone-dim);"><span style="width:7px;height:7px;border-radius:50%;background:${GOAL_COLORS[a]};"></span>${a} · ${byArea[a]}</span>`).join('')}</div>
       <div class="stagger" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;">${active.map(g=>goalCard(g)).join('')}</div>`
     :emptyBox('A goal with a few milestones beats a vague wish. Try one for health, one for money and one for the people in your life.',`<button class="btn btn-primary" onclick="openGoalModal()">${icon('plus',14)} Set your first goal</button>`)}
     ${done.length?`<details style="margin-top:22px;"><summary style="cursor:pointer;font-size:13px;color:var(--bone-dim);">Achieved (${done.length})</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:12px;">${done.map(g=>goalCard(g,{compact:true})).join('')}</div></details>`:''}
+    ${closed.length?`<details style="margin-top:22px;"><summary style="cursor:pointer;font-size:13px;color:var(--bone-dim);">Closed (${closed.length})</summary><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:12px;">${closed.map(g=>goalCard(g,{compact:true})).join('')}</div></details>`:''}
   </div>`;
 }
 
@@ -7976,7 +7986,7 @@ function buildCommandEventsForMonth(year,month){
   if(sectionOn('tasks'))lget('tasks').filter(t=>!t.done&&inM(t.due)).forEach(t=>add(t.due,{color:'#7aa2ff',label:`${t.time?fmtTime(t.time)+' ':''}Task: ${t.title}`,type:'task',ref:t.id}));
   if(sectionOn('renewals'))lget('renewals').filter(r=>inM(r.expires)).forEach(r=>add(r.expires,{color:'#ff5c7a',label:`Expires: ${r.name}`,type:'renewal',ref:r.id}));
   if(sectionOn('people'))lget('people').filter(p=>p.birthday).forEach(p=>{const [,m,d]=p.birthday.split('-').map(Number);if(m-1===month){const ds=`${year}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;add(ds,{color:'#ffe066',label:`Birthday: ${p.name}`,type:'birthday',ref:p.id})}});
-  if(sectionOn('goals'))lget('goals').filter(g=>g.status!=='done'&&inM(g.target)).forEach(g=>add(g.target,{color:GOAL_COLORS[g.area]||'#b57cff',label:`Goal target: ${g.title}`,type:'goal',ref:g.id}));
+  if(sectionOn('goals'))lget('goals').filter(g=>goalOpen(g)&&inM(g.target)).forEach(g=>add(g.target,{color:GOAL_COLORS[g.area]||'#b57cff',label:`Goal target: ${g.title}`,type:'goal',ref:g.id}));
   return ev;
 }
 
@@ -8032,7 +8042,7 @@ function buildAgenda(){
       .forEach(({p,s})=>push({sev:1,date:t,icon:'heart',color:'var(--violet)',title:`Reach out to ${p.name}`,sub:s.days===null?'Not logged yet':`Last in touch ${s.days} days ago`,act:`markContacted('${p.id}')`,actLabel:'Done'}));
   }
   // goals near target
-  if(sectionOn('goals'))lget('goals').filter(g=>g.status!=='done'&&g.target&&daysUntil(g.target)<=14&&goalProgress(g)<100).forEach(g=>push({sev:daysUntil(g.target)<0?3:1,date:g.target,icon:'flag',color:GOAL_COLORS[g.area],title:`Goal ${daysUntil(g.target)<0?'past its date':'deadline close'}: ${g.title}`,sub:`${goalProgress(g)}% done · target ${fmtShortDate(g.target)}`,act:`openGoalModal('${g.id}')`,actLabel:'Open'}));
+  if(sectionOn('goals'))lget('goals').filter(g=>goalOpen(g)&&g.target&&daysUntil(g.target)<=14&&goalProgress(g)<100).forEach(g=>push({sev:daysUntil(g.target)<0?3:1,date:g.target,icon:'flag',color:GOAL_COLORS[g.area],title:`Goal ${daysUntil(g.target)<0?'past its date':'deadline close'}: ${g.title}`,sub:`${goalProgress(g)}% done · target ${fmtShortDate(g.target)}`,act:`openGoalModal('${g.id}')`,actLabel:'Open'}));
   return items.sort((a,b)=>b.sev-a.sev||a.date.localeCompare(b.date));
 }
 function agendaPaid(pid,id){const prev=state.profileId;state.profileId=pid;markTxPaid(id);state.profileId=prev;render()}
@@ -8068,7 +8078,7 @@ function renderToday(){
   const dueNow=[...B.overdue,...B.today.sort((a,b)=>(!!b.time-!!a.time)||(a.time||'').localeCompare(b.time||''))].filter(x=>x.top!==t);
   const agenda=buildAgenda();
   const checked=getCheckin(t);
-  const goals=lget('goals').filter(g=>g.status!=='done').sort((a,b)=>(a.target||'9').localeCompare(b.target||'9')).slice(0,3);
+  const goals=lget('goals').filter(goalOpen).sort((a,b)=>(a.target||'9').localeCompare(b.target||'9')).slice(0,3);
   const demo=store.get('settings:demo',false);
   const urgent=agenda.filter(a=>a.sev>=2).length+B.overdue.length;
   return `<div class="page" style="max-width:1320px;">
@@ -8517,7 +8527,7 @@ function calEvents(s,e){
   if(sectionOn('people'))lget('people').filter(x=>x.birthday).forEach(x=>{const [,m,d]=x.birthday.split('-').map(Number);
     for(let y=+s.slice(0,4);y<=+e.slice(0,4);y++){const ds=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;add({id:'p'+x.id+y,date:ds,title:`${x.name}’s birthday`,sub:x.birthday.slice(0,4)>'1900'?`Turns ${y-+x.birthday.slice(0,4)}`:'',cat:'birthday',act:`openPersonModal('${x.id}')`})}});
   if(sectionOn('renewals'))lget('renewals').filter(r=>r.expires).forEach(r=>add({id:'w'+r.id,date:r.expires,title:`${r.name} expires`,sub:r.type||'Renewal',cat:'renewal',act:`openRenewalModal('${r.id}')`}));
-  if(sectionOn('goals'))lget('goals').filter(g=>g.target&&g.status!=='done').forEach(g=>add({id:'g'+g.id,date:g.target,title:`Goal: ${g.title}`,sub:'Target date',cat:'goal',act:`openGoalModal('${g.id}')`}));
+  if(sectionOn('goals'))lget('goals').filter(g=>g.target&&goalOpen(g)).forEach(g=>add({id:'g'+g.id,date:g.target,title:`Goal: ${g.title}`,sub:'Target date',cat:'goal',act:`openGoalModal('${g.id}')`}));
   store.get('daily:log',[]).filter(l=>l.gym&&l.date).forEach(l=>add({id:'y'+l.id,date:l.date,title:l.split||'Gym',sub:'Gym log',cat:'health',done:true,act:`openDailyModal('${l.id}')`}));
   store.get('running:log',[]).filter(r=>r.date).forEach(r=>add({id:'u'+r.id,date:r.date,title:`Run${r.distance?' · '+r.distance+' km':''}`,sub:'Running',cat:'health',done:true,act:`openRunModal('${r.id}')`}));
   const hid=calHidden();const live=new Set(CAL_CATS.filter(c=>c.on()).map(c=>c.k));
@@ -9624,7 +9634,7 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
-const PHONE_BUILD='2.14.0';
+const PHONE_BUILD='2.15.0';
 function phoneWhy(){
   const mac=PSTATE.mac||'your computer';
   if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
