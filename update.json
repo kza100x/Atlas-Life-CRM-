@@ -1,8 +1,8 @@
 {
- "version": "2.13.1",
- "date": "2026-12-21",
- "notes": "- Reports: money you put into a business now counts as money invested, with a line for each business.\n- Everything together leaves it out, because the money only moved between your own accounts.\n- Money you lend to a business stays separate, since it’s owed back to you.",
- "file": "atlas-update-2.13.1",
- "sha256": "c4129a8f45f5e109384d9912b4378fb79f7ef9425e636758a709668e945100a3",
- "size": 4855561
+ "version": "2.14.0",
+ "date": "2026-12-26",
+ "notes": "- Reports > To sort: every transaction has its own line, with its date, type, account, place, notes and amount.\n- The same columns are in the transaction lists inside Reports, and in their CSV and PDF exports.\n- Bills, the Ledger and Money moves show notes and account in their own columns, and the year on older entries.\n- The Ledger shows pence.",
+ "file": "atlas-update-2.14.0",
+ "sha256": "a89f72c26cb4c797d5cd4a5b35ca48b4e47e58f63229663839f797e5c4795625",
+ "size": 4864047
 }

@@ -1689,13 +1689,21 @@ function renderTransactions(){
   </div>`;
 }
 
+// every transaction list shows the same facts: date, details, type, account, notes, amount
+const txDate=d=>d?`${fmtShortDate(d)}${String(d).slice(0,4)!==today().slice(0,4)?' '+String(d).slice(0,4):''}`:'—';
+function txAccount(scope,x,id){
+  id=id||x.cashAssetId||x.accountId;const a=id&&store.get(balanceKey(scope),[]).find(b=>b.id===id);if(a)return a.name;
+  const m=x.source==='statement'&&/(?:^|· )([^·]+?) (?:statement|card)$/.exec(x.notes||'');return m?m[1]:'';
+}
+const txNote=n=>n?`<div class="tx-note">${escapeHtml(n)}</div>`:'—';
+const txNoteSub=n=>n?`<div class="tx-sub">${escapeHtml(n)}</div>`:'';
 function renderTxTable(filtered,allTxs,meta){
   if(filtered.length===0){
     return `<div class="empty-state">${allTxs.length===0?'No transactions yet. Add revenue or costs to build your P&amp;L.':'No entries match the current filters.'}</div>`;
   }
   const todayKey=today();
   return `<table class="table"><thead><tr>
-    <th>Date</th><th>Type</th><th>Description</th><th class="table-hide-mobile">Category</th><th>Status</th><th style="text-align:right;">Amount</th><th></th>
+    <th>Date</th><th>Type</th><th>Description</th><th class="table-hide-mobile">Category</th><th class="table-hide-mobile">Account</th><th class="table-hide-mobile">Notes</th><th>Status</th><th style="text-align:right;">Amount</th><th></th>
   </tr></thead><tbody>
   ${filtered.map(t=>{
     const cat=t.category||'Other';
@@ -1717,12 +1725,14 @@ function renderTxTable(filtered,allTxs,meta){
       statusBadge=`<span style="color:var(--bone-mute);font-size:11.5px;">—</span>`;
     }
     return `<tr>
-      <td class="mono" style="font-size:12px;">${fmtShortDate(t.date)}</td>
+      <td class="mono" style="font-size:12px;white-space:nowrap;">${txDate(t.date)}</td>
       <td><span class="chip" style="background:${t.type==='revenue'?'rgba(61,245,168,0.15)':'rgba(255,92,122,0.15)'};color:${t.type==='revenue'?'var(--jade)':'var(--rust)'};border:1px solid ${t.type==='revenue'?'rgba(61,245,168,0.3)':'rgba(255,92,122,0.3)'};">${t.type}</span></td>
-      <td>${escapeHtml(t.description)}${t.notes?`<div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.notes)}</div>`:''}${t.recurring?'<span class="chip" style="background:rgba(122,162,255,0.15);color:var(--blue);border:1px solid rgba(122,162,255,0.3);margin-left:6px;">↻ '+t.recurring+'</span>':''}</td>
+      <td>${escapeHtml(t.description)}${txNoteSub(t.notes)}${t.recurring?'<span class="chip" style="background:rgba(122,162,255,0.15);color:var(--blue);border:1px solid rgba(122,162,255,0.3);margin-left:6px;">↻ '+t.recurring+'</span>':''}</td>
       <td class="table-hide-mobile"><span class="chip" style="background:${catColor}20;color:${catColor};border:1px solid ${catColor}30;">${escapeHtml(cat)}</span></td>
+      <td class="table-hide-mobile" style="font-size:12.5px;color:var(--bone-dim);">${escapeHtml(txAccount(state.profileId,t)||'—')}</td>
+      <td class="table-hide-mobile">${txNote(t.notes)}</td>
       <td>${statusBadge}${isUnpaid?`<button class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10.5px;margin-left:6px;" onclick="markTxPaid('${t.id}')" title="Mark as paid">✓ paid</button>`:''}</td>
-      <td class="mono" style="text-align:right;color:${t.type==='revenue'?(isUnpaid?'var(--gold)':'var(--jade)'):'var(--rust)'};font-weight:500;${isUnpaid?'opacity:0.85;':''}">${t.type==='revenue'?'+':'−'}${cur}${(t.amount||0).toLocaleString('en-GB',{maximumFractionDigits:0})}</td>
+      <td class="mono" style="text-align:right;color:${t.type==='revenue'?(isUnpaid?'var(--gold)':'var(--jade)'):'var(--rust)'};font-weight:500;${isUnpaid?'opacity:0.85;':''}">${t.type==='revenue'?'+':'−'}${cur}${(t.amount||0).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
       <td><div style="display:flex;gap:4px;">
         <button class="btn btn-ghost btn-sm" onclick="openTxModal('${t.id}')">${icon('edit',13)}</button>
         <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteTx('${t.id}')">${icon('trash',13)}</button>
@@ -3336,13 +3346,15 @@ function renderBillTable(filtered,allBills){
   }
   const __lim=window._billLimit||100,__n=filtered.length;filtered=filtered.slice(0,__lim);
   return `<table class="table"><thead><tr>
-    <th>Date</th><th>Description</th><th>Type</th><th class="table-hide-mobile">Location</th><th style="text-align:right;">Amount</th><th></th>
+    <th>Date</th><th>Description</th><th>Type</th><th class="table-hide-mobile">Location</th><th class="table-hide-mobile">Account</th><th class="table-hide-mobile">Notes</th><th style="text-align:right;">Amount</th><th></th>
   </tr></thead><tbody>
   ${filtered.map(b=>`<tr>
     <td class="mono" style="font-size:12px;">${fmtShortDate(b.date)}${b.date.slice(0,4)!==today().slice(0,4)?' '+b.date.slice(0,4):''}</td>
-    <td>${escapeHtml(b.description||'—')}${b.notes?`<div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(b.notes)}</div>`:''}${b.recurring?'<span class="chip" style="background:rgba(122,162,255,0.15);color:#7aa2ff;border:1px solid rgba(122,162,255,0.3);margin-left:6px;">↻ '+b.recurring+'</span>':''}</td>
+    <td>${escapeHtml(b.description||'—')}${txNoteSub(b.notes)}${b.recurring?'<span class="chip" style="background:rgba(122,162,255,0.15);color:#7aa2ff;border:1px solid rgba(122,162,255,0.3);margin-left:6px;">↻ '+b.recurring+'</span>':''}</td>
     <td><span class="chip" style="background:${BILL_COLORS[b.type]}20;color:${BILL_COLORS[b.type]};border:1px solid ${BILL_COLORS[b.type]}30;">${b.type}</span></td>
     <td class="table-hide-mobile" style="font-size:12.5px;color:var(--bone-dim);">${b.location?`<span style="display:inline-flex;align-items:center;gap:4px;">${icon('mapPin',11,'var(--bone-mute)')}${escapeHtml(b.location)}</span>`:'—'}</td>
+    <td class="table-hide-mobile" style="font-size:12.5px;color:var(--bone-dim);">${escapeHtml(txAccount('personal',b)||'—')}</td>
+    <td class="table-hide-mobile">${txNote(b.notes)}</td>
     <td class="mono" style="text-align:right;font-weight:500;">${b.currency||'£'}${(b.amount||0).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
     <td><div style="display:flex;gap:4px;">
       <button class="btn btn-ghost btn-sm" onclick="openBillModal('${b.id}')">${icon('edit',13)}</button>
@@ -3627,8 +3639,8 @@ function openBillModalForDate(date){
 
 function exportBillsCSV(){
   const bills=store.get('bills:log',[]);
-  const headers=['Date','Description','Type','Location','Currency','Amount','Notes','Created'];
-  const rows=bills.map(b=>[b.date,b.description,b.type,b.location,b.currency,b.amount,b.notes,b.createdAt]);
+  const headers=['Date','Description','Type','Location','Account','Currency','Amount','Notes','Created'];
+  const rows=bills.map(b=>[b.date,b.description,b.type,b.location,txAccount('personal',b),b.currency,b.amount,b.notes,b.createdAt]);
   const csv=[headers,...rows].map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');
   downloadFile(csv,`bills-${today()}.csv`,'text/csv');
 }
@@ -6303,12 +6315,20 @@ function moveRowHtml(m,perspective){
     <span style="width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--ink-3);border:1px solid var(--line);color:${out?'var(--gold)':'var(--jade)'};flex-shrink:0;">${icon('transfer',14)}</span>
     <div style="flex:1;min-width:0;">
       <div style="font-weight:500;">${escapeHtml(MOVE_KINDS[m.kind]?.label||'Move')}${m.notes?` <span style="color:var(--bone-mute);font-weight:400;">· ${escapeHtml(m.notes)}</span>`:''}</div>
-      <div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;">${out?'to':'from'} ${escapeHtml(scopeName(other))} · ${fmtShortDate(m.date)}</div>
+      <div style="font-size:11.5px;color:var(--bone-mute);margin-top:2px;">${out?'to':'from'} ${escapeHtml(scopeName(other))} · ${txDate(m.date)}</div>
     </div>
     <span class="mono" style="color:${out?'var(--gold)':'var(--jade)'};font-weight:500;">${amt}</span>
     <button class="btn btn-ghost btn-sm" onclick="openMoveModal('${m.id}')" title="Edit">${icon('edit',13)}</button>
     <button class="btn btn-ghost btn-sm btn-danger" onclick="deleteMove('${m.id}')" title="Delete">${icon('trash',13)}</button>
   </div>`;
+}
+function moveTable(list,perspective){
+  if(PHONE&&!TABLET)return list.map(m=>moveRowHtml(m,perspective)).join('');
+  const side=(scope,id)=>{const a=id&&store.get(balanceKey(scope),[]).find(b=>b.id===id);return `${escapeHtml(scopeName(scope))}${a?`<div style="font-size:11.5px;color:var(--bone-mute);">${escapeHtml(a.name)}</div>`:''}`};
+  return `<div style="overflow:auto;"><table class="table"><thead><tr><th>Date</th><th>Type</th><th>From</th><th>To</th><th>Notes</th><th style="text-align:right;">Amount</th><th></th></tr></thead><tbody>${list.map(m=>{const out=m.from===perspective;
+    return `<tr><td class="mono" style="font-size:12px;white-space:nowrap;">${txDate(m.date)}</td><td>${escapeHtml(MOVE_KINDS[m.kind]?.label||'Move')}</td><td>${side(m.from,m.fromAcct)}</td><td>${side(m.to,m.toAcct)}</td><td>${txNote(m.notes)}</td>
+      <td class="mono" style="text-align:right;white-space:nowrap;font-weight:500;color:${out?'var(--gold)':'var(--jade)'};">${out?'−'+m.currency:'+'+m.toCurrency}${(+(out?m.amount:m.toAmount)||0).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+      <td><div style="display:flex;gap:4px;"><button class="btn btn-ghost btn-sm" onclick="openMoveModal('${m.id}')" title="Edit">${icon('edit',13)}</button><button class="btn btn-ghost btn-sm btn-danger" onclick="deleteMove('${m.id}')" title="Delete">${icon('trash',13)}</button></div></td></tr>`}).join('')}</tbody></table></div>`;
 }
 // Ledger card for a business
 function renderLedgerMoves(pid){
@@ -6324,7 +6344,7 @@ function renderLedgerMoves(pid){
     ${moves.length?`<div style="display:flex;gap:22px;margin:10px 0 6px;font-size:12.5px;color:var(--bone-dim);flex-wrap:wrap;">
       <span>Taken out this ${escapeHtml(fy.label)}: <span class="mono" style="color:var(--gold);">${fmtReporting(outTot)}</span></span>
       <span>Put in: <span class="mono" style="color:var(--jade);">${fmtReporting(inTot)}</span></span></div>
-      ${moves.slice(0,6).map(m=>moveRowHtml(m,pid)).join('')}
+      ${moveTable(moves.slice(0,6),pid)}
       ${moves.length>6?`<div style="font-size:12px;color:var(--bone-mute);margin-top:8px;">Showing the latest 6 of ${moves.length}. The full list is under Cash flow.</div>`:''}`
     :`<div style="font-size:13px;color:var(--bone-dim);padding:6px 0;">Nothing moved yet. When you pay yourself from this business, record it here so its cash and your personal cash stay right.</div>`}
   </div>`;
@@ -6718,7 +6738,7 @@ function renderCashflow(){
       ${anaCard('Where it comes from','',anaBars(srcRows,{empty:'Nothing paid to you yet this year. Use Move money when you take money out of a business.'}))}
       ${anaCard('Your savings rate','',lastMonths(6).map(x=>{const i=sumMoves(inMoves.filter(m=>monthKey(m.date)===x.k),'to'),o=sumBills(bills.filter(b=>b.date&&monthKey(b.date)===x.k));const r=i>0?Math.round((i-o)/i*100):null;return `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;"><span style="color:var(--bone-dim);">${x.label}</span><span class="mono" style="color:${r===null?'var(--bone-mute)':r>=20?'var(--jade)':r>=0?'var(--gold)':'var(--rust)'};">${r===null?'—':r+'%'}</span></div>`}).join(''))}
     </div>
-    ${anaCard('All money moves','',all.length?all.slice(0,30).map(m=>moveRowHtml(m,'personal')).join(''):`<div style="font-size:13px;color:var(--bone-dim);">No moves yet. <a href="#" onclick="openMoveModal(null,{to:'personal'});return false;" style="color:var(--ember);">Record the first one</a>.</div>`)}
+    ${anaCard('All money moves','',all.length?moveTable(all.slice(0,window._mvLimit||30),'personal')+(all.length>(window._mvLimit||30)?`<div style="padding:14px;text-align:center;"><button class="btn btn-sm" onclick="window._mvLimit=${(window._mvLimit||30)+100};render()">Show more</button><div style="font-size:11px;color:var(--bone-mute);margin-top:6px;">Showing ${window._mvLimit||30} of ${all.length}</div></div>`:''):`<div style="font-size:13px;color:var(--bone-dim);">No moves yet. <a href="#" onclick="openMoveModal(null,{to:'personal'});return false;" style="color:var(--ember);">Record the first one</a>.</div>`)}
   </div>`;
 }
 
@@ -9604,7 +9624,7 @@ async function linkChan(){
   return __ldial;
 }
 async function linkCall(op,body){const c=await linkChan();return c.call(op,body,45000)}
-const PHONE_BUILD='2.13.1';
+const PHONE_BUILD='2.14.0';
 function phoneWhy(){
   const mac=PSTATE.mac||'your computer';
   if(/didn’t answer|timed out|not found on this network/i.test(__pErr))return `${mac} didn’t answer. Check it’s awake, online and Atlas is open on it.`;
@@ -10111,15 +10131,19 @@ function weekdaySpend(bills){
   const e=everydaySpend(bills);if(e.length<20)return null;const ds=e.map(b=>trDay(b.date)),a=Math.min(...ds),z=Math.max(...ds),active=new Set(e.map(b=>trDay(b.date)-trDow(b.date)));
   const sum=Array(7).fill(0);e.forEach(b=>{sum[trDow(b.date)]+=billVal(b)});const n=Math.max(1,active.size);return {v:sum.map(x=>x/n),weeks:n,n:e.length,a,z};
 }
-function sortGroups(){
-  const g={};getMoves().filter(m=>m.kind==='unclassified').forEach(m=>{const n=(m.notes||'Unknown').split(' · ')[0].trim(),k='m|'+n.toLowerCase();const o=g[k]||(g[k]={k,in:true,name:n,n:0,v:0,hint:0});o.n++;o.v+=toReporting(m.toAmount,m.toCurrency);if(/looks like USDT/.test(m.notes||''))o.hint++});
-  store.get('bills:log',[]).filter(b=>b.type==='Unclassified').forEach(b=>{const n=(b.description||'Unknown').trim(),k='b|'+n.toLowerCase();const o=g[k]||(g[k]={k,name:n,n:0,v:0,hint:0});o.n++;o.v+=billVal(b)});
-  return Object.values(g).sort((a,b)=>b.v-a.v);
+// everything that still needs a type, newest first, one entry per transaction
+function sortItems(){
+  const out=[];
+  getMoves().filter(m=>m.kind==='unclassified').forEach(m=>out.push({in:true,id:m.id,date:String(m.date||'').slice(0,10),name:(m.notes||'Unknown').split(' · ')[0].trim(),kind:'Money in',acct:txAccount('personal',m,m.toAcct),loc:'',notes:m.notes||'',value:toReporting(m.toAmount,m.toCurrency),hint:/looks like USDT/.test(m.notes||'')}));
+  store.get('bills:log',[]).filter(b=>b.type==='Unclassified').forEach(b=>out.push({id:b.id,date:String(b.date||'').slice(0,10),name:(b.description||'Unknown').trim(),kind:'Money out',acct:txAccount('personal',b),loc:b.location||'',notes:b.notes||'',value:billVal(b)}));
+  return out.sort((x,y)=>y.date.localeCompare(x.date)||y.value-x.value);
 }
-function sortGroup(i,val){
-  const o=(window._trGroups||[])[i];if(!o||!val)return;const nm=o.k.slice(2);
-  if(o.in){const prev=getMoves();store.set('transfers:log',prev.map(m=>m.kind==='unclassified'&&(m.notes||'Unknown').split(' · ')[0].trim().toLowerCase()===nm?{...m,kind:val}:m));render();deleteWithUndoMultiSafe('transfers:log',prev,`${o.name}: ${MOVE_KINDS[val].label}`)}
-  else{const prev=store.get('bills:log',[]);store.set('bills:log',prev.map(b=>b.type==='Unclassified'&&(b.description||'Unknown').trim().toLowerCase()===nm?{...b,type:val}:b));render();deleteWithUndoMultiSafe('bills:log',prev,`${o.name}: ${val}`)}
+function sortItem(id,isIn,val,ids){
+  if(!val)return;const set=new Set(ids||[id]),key=isIn?'transfers:log':'bills:log',o=sortItems().find(x=>x.id===id&&!!x.in===!!isIn),prev=store.get(key,[]);if(!o)return;
+  store.set(key,prev.map(x=>set.has(x.id)?{...x,[isIn?'kind':'type']:val}:x));render();
+  const label=isIn?MOVE_KINDS[val].label:val,rest=ids?[]:sortItems().filter(x=>!!x.in===!!isIn&&x.name.toLowerCase()===o.name.toLowerCase()).map(x=>x.id);
+  if(rest.length)showToast(`${o.name}: ${label}. ${rest.length} more with this name.`,'Sort them the same',()=>sortItem(rest[0],isIn,val,rest),10000);
+  else deleteWithUndoMultiSafe(key,prev,`${o.name}: ${label}`);
 }
 function deleteWithUndoMultiSafe(key,prev,msg){showToast(msg,'Undo',()=>{store.set(key,prev);render()},8000)}
 const CURSYM=()=>getFx().reporting||'£';
@@ -10200,14 +10224,14 @@ function rpLines(ent){
   const live=new Set(store.get('profiles:list',[]).filter(p=>!p.archived).map(p=>p.id)),K={drawing:'Drawings',dividend:'Dividends',salary:'Salary',refund:'Expense refunds'};
   if(ent==='personal'||ent==='all'){
     personalFlows().inMoves.forEach(m=>{const x=isExt(m.from);if(ent==='all'&&!x&&live.has(m.from))return; // that money is already in the business's own income
-      push(m.date,'in',x?(m.kind==='refund'?'Refunds':m.from==='ext:usdt'?'USDT income':m.from==='ext:crypto'?'Crypto sold for pounds':'Other income'):`${K[m.kind]||'Paid'} · ${live.has(m.from)?scopeName(m.from):'closed businesses'}`,x?(m.notes||''):scopeName(m.from),toReporting(m.toAmount,m.toCurrency),{t:'move',id:m.id})});
+      push(m.date,'in',x?(m.kind==='refund'?'Refunds':m.from==='ext:usdt'?'USDT income':m.from==='ext:crypto'?'Crypto sold for pounds':'Other income'):`${K[m.kind]||'Paid'} · ${live.has(m.from)?scopeName(m.from):'closed businesses'}`,x?(m.notes||''):scopeName(m.from),toReporting(m.toAmount,m.toCurrency),{t:'move',id:m.id},{kind:MOVE_KINDS[m.kind]?.label||'Move',acct:txAccount('personal',m,m.toAcct),notes:m.notes})});
     // your own money put into a business is invested; in the "all" view it never left you, unless that business is closed
     getMoves().forEach(m=>{if(m.kind!=='capital'||m.from!=='personal'||(ent==='all'&&live.has(m.to)))return;
-      push(m.date,'inv',`Put into ${live.has(m.to)?scopeName(m.to):'closed businesses'}`,m.notes||'Put money in',toReporting(m.amount,m.currency),{t:'move',id:m.id})});
-    store.get('bills:log',[]).forEach(b=>push(b.date,b.type==='Investment'?'inv':'out',b.type||'Other',b.description,billVal(b),{t:'bill',id:b.id},{posted:b.posted,type:b.type,loc:b.location}));
+      push(m.date,'inv',`Put into ${live.has(m.to)?scopeName(m.to):'closed businesses'}`,m.notes||'Put money in',toReporting(m.amount,m.currency),{t:'move',id:m.id},{kind:MOVE_KINDS[m.kind]?.label||'Move',acct:txAccount('personal',m,m.fromAcct),notes:m.notes})});
+    store.get('bills:log',[]).forEach(b=>push(b.date,b.type==='Investment'?'inv':'out',b.type||'Other',b.description,billVal(b),{t:'bill',id:b.id},{posted:b.posted,type:b.type,loc:b.location,kind:b.type,acct:txAccount('personal',b),notes:b.notes}));
   }
   store.get('profiles:list',[]).filter(p=>ent===p.id||(ent==='all'&&!p.archived)).forEach(p=>{const cur=scopeCurrency(p.id),pre=ent==='all'?p.name+' · ':'';
-    store.get(`profile:${p.id}:transactions`,[]).forEach(t=>{if(ent==='all'&&t.type==='cost'&&t.category==='Salaries'&&t.transferId)return;push(t.date,t.type==='revenue'?'in':'out',pre+(t.category||'Uncategorised'),t.description,toReporting(t.amount||0,t.currency||cur),{t:'tx',id:t.id,pid:p.id})})});
+    store.get(`profile:${p.id}:transactions`,[]).forEach(t=>{if(ent==='all'&&t.type==='cost'&&t.category==='Salaries'&&t.transferId)return;push(t.date,t.type==='revenue'?'in':'out',pre+(t.category||'Uncategorised'),t.description,toReporting(t.amount||0,t.currency||cur),{t:'tx',id:t.id,pid:p.id},{kind:t.category||'Uncategorised',acct:txAccount(p.id,t),notes:t.notes})})});
   return out;
 }
 const rpIn=(L,a,b)=>a?L.filter(x=>x.date>=a&&x.date<=b):[];
@@ -10316,11 +10340,12 @@ function rpRecurring(X){
     +(wd?rpPanel('Everyday spending by day of the week <small>average per week</small>',rpChart(wd.v.map((v,i)=>({label:TR_DAYS[i],title:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i],k:[v]})),[{name:'Average',color:'var(--rp-2)'}],{h:180,label:'Everyday spending by day of the week'})):'');
 }
 function rpSort(){
-  const g=sortGroups();window._trGroups=g;
-  if(!g.length)return rpPanel('','<div class="rp-empty">Everything is sorted.</div>');
-  const block=(inn)=>{const l=g.map((o,i)=>[o,i]).filter(([o])=>!!o.in===inn);if(!l.length)return '';
-    const pick=(o,i)=>`<select class="field rp-sel" aria-label="What was ${escAttr(o.name)}?" onchange="sortGroup(${i},this.value)"><option value="">What was it?</option>${(inn?['income','refund','loan_in','own_money']:BILL_TYPES.filter(t=>t!=='Unclassified')).map(k=>`<option value="${k}">${escapeHtml(inn?MOVE_KINDS[k].label:k)}</option>`).join('')}</select>`,small=PHONE&&!TABLET;
-    return rpPanel(inn?'Money in':'Money out',rpTable([{h:'Name'},{h:'Payments',c:'num',m:true},{h:`Amount (${CURSYM()})`,c:'num'},...(small?[]:[{h:'Sort as',c:'num'}])],[...l.map(([o,i])=>({cells:[escapeHtml(o.name)+(o.hint?` <small>${o.hint} match USDT you sent</small>`:'')+(small?`<div style="margin-top:8px;">${pick(o,i)}</div>`:''),o.n,rpM(o.v),...(small?[]:[pick(o,i)])]})),{k:'grand',cells:['Total',l.reduce((a,[o])=>a+o.n,0),rpM(l.reduce((a,[o])=>a+o.v,0)),...(small?[]:[''])]}]));
+  const g=sortItems();if(!g.length)return rpPanel('','<div class="rp-empty">Everything is sorted.</div>');
+  const small=rpSmall(),pick=o=>`<select class="field rp-sel" aria-label="What was ${escAttr(o.name)}?" onchange="sortItem('${escAttr(o.id)}',${!!o.in},this.value)"><option value="">What was it?</option>${(o.in?['income','refund','loan_in','own_money']:BILL_TYPES.filter(t=>t!=='Unclassified')).map(k=>`<option value="${k}">${escapeHtml(o.in?MOVE_KINDS[k].label:k)}</option>`).join('')}</select>`;
+  const block=inn=>{const l=g.filter(o=>!!o.in===inn);if(!l.length)return '';
+    return rpPanel(inn?'Money in':'Money out',rpTable([...RP_TXCOLS(),...(small?[]:[{h:'Sort as',c:'num'}])],[...l.map(o=>{const c=rpTxCells({...o,date:o.date||today()});if(!o.date)c[0]='–';
+      c[1]=`<button class="rp-link" onclick="${o.in?'openMoveModal':'openBillModal'}('${escAttr(o.id)}')">${escapeHtml(o.name)}</button>${o.hint?' <small>matches USDT you sent</small>':''}${rpFacts(o)}${small?`<div style="margin-top:8px;">${pick(o)}</div>`:''}`;return {cells:[...c,...(small?[]:[pick(o)])]}}),
+      {k:'grand',cells:['Total',`${l.length} ${l.length===1?'transaction':'transactions'}`,'','','','',rpM(l.reduce((a,o)=>a+o.value,0)),...(small?[]:[''])]}]));
   };
   return block(false)+block(true);
 }
@@ -10334,8 +10359,13 @@ function rpDetail(X){
     <div class="rp-kpis three"><div><span>${escapeHtml(d.group)}</span><strong>${rpBig(tot)}</strong><small>${!d.a&&X.P.pa?`<b class="${rpGood(tot-pt,d.side)}">${rpPct(tot,pt)}</b> from ${rpBig(pt)}`:rpSpan(a,b)}</small></div><div><span>Entries</span><strong>${l.length.toLocaleString('en-GB')}</strong></div><div><span>Average entry</span><strong>${rpBig(l.length?tot/l.length:0)}</strong></div></div>
     ${d.a?'':rpPanel(escapeHtml(d.group)+' over time',rpChart(chart,[{name:d.group,color:col}],{h:200,open:X.P.b===today()&&X.B.kind!=='day',trend:X.B.kind==='month'?0:null,label:d.group+' over time with trend line'}))}
     ${names.length>1?rpPanel('Where it went'.replace('went',d.side==='in'?'came from':'went'),rpTable([{h:'Name'},{h:'Times',c:'num'},{h:'Average',c:'num',m:true},{h:`Amount (${CURSYM()})`,c:'num'}],names.map(([n,o])=>({cells:[escapeHtml(n),o.n,rpM(o.v/o.n),rpM(o.v)]})))):''}
-    ${rpPanel('Transactions',l.length?rpTable([{h:'Date'},{h:'Details'},{h:'Place',m:true},{h:`Amount (${CURSYM()})`,c:'num'}],[...sh.map(x=>({cells:[`<span class="nw">${rpDate(x.date)}</span>`,escapeHtml(x.name),escapeHtml(x.loc||''),rpM(x.value)],go:open(x)})),{k:'grand',cells:['Total','','',rpM(tot)]}])+(l.length>s.lim?`<div class="rp-more"><button class="btn btn-sm" onclick="rpSet({lim:${s.lim+200}})">Show more</button><small>${s.lim} of ${l.length.toLocaleString('en-GB')}</small></div>`:''):'<div class="rp-empty">No entries.</div>')}`;
+    ${rpPanel('Transactions',l.length?rpTable(RP_TXCOLS(),[...sh.map(x=>({cells:rpTxCells(x),go:open(x)})),{k:'grand',cells:['Total','','','','','',rpM(tot)]}])+(l.length>s.lim?`<div class="rp-more"><button class="btn btn-sm" onclick="rpSet({lim:${s.lim+200}})">Show more</button><small>${s.lim} of ${l.length.toLocaleString('en-GB')}</small></div>`:''):'<div class="rp-empty">No entries.</div>')}`;
 }
+// phones have no room for every column, so the extra facts go under the name
+const rpSmall=()=>PHONE&&!TABLET;
+const rpFacts=x=>rpSmall()?txNoteSub([x.kind,x.acct,x.loc].filter(Boolean).join(' · ')).replace('tx-sub','tx-sub on')+(x.notes&&x.notes!==x.name?`<div class="tx-sub on">${escapeHtml(x.notes)}</div>`:''):'';
+const RP_TXCOLS=()=>[{h:'Date'},{h:'Details'},{h:'Type',m:true},{h:'Account',m:true},{h:'Place',m:true},{h:'Notes',m:true},{h:`Amount (${CURSYM()})`,c:'num'}];
+const rpTxCells=x=>[`<span class="nw">${rpDate(x.date)}</span>`,escapeHtml(x.name)+rpFacts(x),escapeHtml(x.kind||'–'),escapeHtml(x.acct||'–'),escapeHtml(x.loc||'–'),x.notes?`<div class="tx-note">${escapeHtml(x.notes)}</div>`:'–',rpM(x.value)];
 const RP_TABS=[['summary','Summary'],['pl','Income & expenses'],['expenses','Expenses by type'],['recurring','Regular payments'],['sort','To sort']];
 function rpData(){
   const s=RP();if(s.ent!=='personal'&&s.ent!=='all'&&!store.get(`profile:${s.ent}:meta`))s.ent='personal';
@@ -10343,7 +10373,7 @@ function rpData(){
   return {ent:s.ent,all,first,P,B:rpBuckets(P),L:rpIn(all,P.a,P.b),C:rpIn(all,P.pa,P.pb)};
 }
 function renderTrends(){
-  const s=RP(),X=rpData(),P=X.P,n=sortGroups().length,tabs=RP_TABS.filter(t=>t[0]!=='sort'||n);if(!tabs.some(t=>t[0]===s.tab))s.tab='summary';
+  const s=RP(),X=rpData(),P=X.P,n=sortItems().length,tabs=RP_TABS.filter(t=>t[0]!=='sort'||n);if(!tabs.some(t=>t[0]===s.tab))s.tab='summary';
   const ents=[['personal','You (personal)'],...store.get('profiles:list',[]).filter(p=>!p.archived).map(p=>[p.id,p.name]),['all','Everything together']];
   const sel=(k,o,l)=>`<label><span>${l}</span><select class="field" onchange="rpSet({${k}:this.value,drill:null})">${o.map(([v,t])=>`<option value="${escAttr(v)}" ${s[k]===v?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select></label>`;
   const un=getMoves().filter(m=>m.kind==='unclassified'&&m.date>=P.a&&m.date<=P.b).reduce((a,m)=>a+toReporting(m.toAmount,m.toCurrency),0),pers=s.ent==='personal'||s.ent==='all',nosort=s.tab!=='sort';
@@ -10359,7 +10389,7 @@ function renderTrends(){
 // ---------- export what's on screen ----------
 function rpSheet(){
   const s=RP(),X=rpData(),P=X.P,plain=v=>r2(v),ent=s.ent==='personal'?'Personal':s.ent==='all'?'Everything together':scopeName(s.ent);let title,head,rows;
-  if(s.drill){const d=s.drill,l=rpIn(X.all.filter(x=>x.side===d.side&&x.group===d.group),d.a||P.a,d.b||P.b).sort((a,b)=>a.date.localeCompare(b.date));title=d.group;head=['Date','Details','Amount'];rows=[...l.map(x=>[x.date,x.name,plain(x.value)]),['Total','',plain(l.reduce((t,x)=>t+x.value,0)),'grand']]}
+  if(s.drill){const d=s.drill,l=rpIn(X.all.filter(x=>x.side===d.side&&x.group===d.group),d.a||P.a,d.b||P.b).sort((a,b)=>a.date.localeCompare(b.date));title=d.group;head=['Date','Details','Type','Account','Place','Notes','Amount'];rows=[...l.map(x=>[x.date,x.name,x.kind||'',x.acct||'',x.loc||'',x.notes||'',plain(x.value)]),['Total','','','','','',plain(l.reduce((t,x)=>t+x.value,0)),'grand']]}
   else if(s.tab==='expenses'){const g=rpGroups(X.L,'out'),w=rpGroups(X.C,'out'),k=[...new Set([...Object.keys(g),...Object.keys(w)])].sort((a,b)=>(g[a]||0)-(g[b]||0));title='Expenses by type';head=['Type',rpSpan(P.a,P.b),...(P.pa?[rpSpan(P.pa,P.pb)]:[])];rows=[...k.map(t=>[t,plain(g[t]||0),...(P.pa?[plain(w[t]||0)]:[])]),['Total expenses',plain(rpSum(X.L,'out')),...(P.pa?[plain(rpSum(X.C,'out'))]:[]),'grand']]}
   else if(s.tab==='recurring'){const r=findRepeats(X.all.filter(x=>x.side==='out'&&!['Cash','Fees','Unclassified'].includes(x.type)&&!/^refund/i.test(x.name)).map(x=>({date:x.date,name:x.name,value:x.value})));title='Regular payments';head=['Payment','How often','Last paid','Next expected','Amount'];rows=r.map(x=>[x.name,x.every,x.last,x.active?x.next:'Not seen since',plain(x.typ)])}
   else{const S=rpStatement(X);title='Income and expenses';head=['',...S.cols.slice(1).filter(c=>c.h!=='%').map(c=>c.h)];rows=S.rows.map(r=>r.k==='sec'?[r.label,...head.slice(1).map(()=>''),'sec']:[r.label,...r.vals.map(plain),...(S.cmp?[plain(r.was),plain(r.vals[0]-r.was)]:[]),r.k||''])}
